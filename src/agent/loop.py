@@ -8,8 +8,8 @@ USD Sublayer (stateful body) ↔ LLM (stateless transition function).
 
 from __future__ import annotations
 
-from pydantic import BaseModel
 from pxr import Sdf
+from pydantic import BaseModel
 
 from src.agent.cadence import CadenceState
 from src.agent.satiety import AgentStatus

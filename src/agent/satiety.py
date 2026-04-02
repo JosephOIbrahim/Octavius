@@ -12,12 +12,12 @@ Architecture ref: §3.4 (Satiety via Steric Hindrance).
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 from src.agent.cadence import CadenceState
 
 
-class AgentStatus(str, Enum):
+class AgentStatus(StrEnum):
     ACTIVE = "active"
     FRUSTRATED = "frustrated"
     SATIATED = "satiated"

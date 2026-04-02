@@ -5,7 +5,12 @@ generates target skeletons, and manages formation transforms.
 """
 
 from src.grammar.evaluator import BranchSpec, evaluate_axiom
-from src.grammar.parser import Grammar, GrammarRule, parse_grammar_from_stage, parse_grammar_from_usda
+from src.grammar.parser import (
+    Grammar,
+    GrammarRule,
+    parse_grammar_from_stage,
+    parse_grammar_from_usda,
+)
 from src.grammar.skeleton import generate_skeleton
 from src.grammar.transform import advance_phase, get_current_phase, get_quorum_threshold
 

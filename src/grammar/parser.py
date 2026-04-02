@@ -6,8 +6,8 @@ Weismann Barrier: This module READS grammar prims. Never writes to /octavius/gra
 
 from __future__ import annotations
 
+from pxr import Usd
 from pydantic import BaseModel, Field
-from pxr import Sdf, Usd
 
 from src.stage.topology import GRAMMAR_PATH
 

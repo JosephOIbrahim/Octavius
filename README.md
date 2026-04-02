@@ -5,8 +5,9 @@
 A choreographic agent substrate where autonomous agents coordinate through compositional awareness on a shared USD stage. Agents don't message each other --- they read and write to a shared environment. Coordination emerges from the physics of the substrate, not from orchestration logic.
 
 ```
-v0.8.0 --- All 8 phases built. First formation runs end-to-end.
-138 tests passing. Physics verified.
+v0.9.0 --- First live formation. Real LLM agents. Intrinsic concrescence.
+6 agents spawn, 3 shadowed by LIVRPS, 8 artifact sections authored.
+138 tests passing. Physics verified with real Anthropic API calls.
 ```
 
 ---
@@ -96,7 +97,7 @@ flowchart LR
     C[1. COMPOSE<br/>LIVRPS] --> M[2. MEASURE<br/>Gradient + Gain]
     M --> D[3. DISTRIBUTE<br/>LOD-Filtered Prompts]
     D --> I[4. INVOKE<br/>Parallel LLM Calls]
-    I --> CO[5. COLLECT<br/>7s Hard Timeout]
+    I --> CO[5. COLLECT<br/>30s Hard Timeout]
     CO --> A[6. AUTHOR<br/>Single-Thread USD]
     A --> E[7. EVALUATE<br/>Rulkov Map Cadence]
     E --> IM[8. IMMUNE<br/>Macrophage Sweep]
@@ -166,9 +167,13 @@ graph LR
         Resolvin["resolvin/<br/>emitter, sensor"]
     end
     
+    subgraph "LLM Integration"
+        LLM["llm/<br/>prompt_builder,<br/>anthropic_callable"]
+    end
+    
     subgraph "Phase 7-8: Interface"
         MCP["mcp/<br/>server, tools"]
-        Scripts["scripts/<br/>health_check,<br/>first_formation"]
+        Scripts["scripts/<br/>health_check,<br/>first_formation,<br/>first_formation_live"]
     end
     
     Stage --> GrammarMod
@@ -179,29 +184,35 @@ graph LR
     GrammarMod --> Tick
     ImmuneMod --> Tick
     Resolvin --> Tick
+    LLM --> Tick
     Tick --> MCP
     Tick --> Scripts
     
     style Stage fill:#e3f2fd
     style Tick fill:#fff8e1
     style Agent fill:#fce4ec
+    style LLM fill:#e0f2f1
 ```
 
 ---
 
-## First Formation Results
+## First Live Formation Results
 
-The patent application grammar runs end-to-end with placeholder LLM responses:
+The patent application grammar runs end-to-end with real Anthropic API calls (Claude Sonnet + Opus):
 
 ```
-6 agents spawn       (2 researchers, 2 claims drafters, 2 spec writers)
-3 agents shadowed    (LIVRPS steric hindrance --- weaker opinions rejected)
-3 agents active      (winners author to 8 choke prims)
-3 phases traversed   (research -> synthesis -> review via quorum sensing)
-70 resolvins emitted (accumulating toward absorbing state)
-Gradient: 1.0 -> 0.083  (near-complete artifact population)
-Macrophage: catches re-entrant limit cycles (expected with placeholder LLM)
+6 agents spawn        2 researchers (Sonnet), 2 claims drafters (Opus), 2 spec writers (Sonnet)
+3 agents shadowed     LIVRPS steric hindrance --- weaker opinions rejected on tick 0
+3 agents active       Winners author to 8 choke prims across 25 ticks
+3 phases traversed    research -> synthesis -> review via resolvin quorum sensing
+175 resolvins emitted Accumulating across the full formation lifecycle
+8 sections authored   Prior art, claims, specification --- real structured content
+Gradient: 1.0 -> 0.083  Near-complete artifact (only unassigned section remains)
+
+Cost: ~222K input / ~66K output tokens (~$0.14 Haiku --- $1.66 Sonnet)
 ```
+
+The agents don't know about each other. They read the same stage. They write to shared paths. LIVRPS resolves who wins. The losers feel the substrate resist. That's the whole idea.
 
 ---
 
@@ -328,27 +339,29 @@ ALL CHECKS PASSED
 
 ### Step 5 of 5 --- Run your first formation
 
-This is the good part. Watch 6 agents spawn, compete, and coordinate on a shared USD stage.
+Two options: **placeholder** (no API key needed) or **live** (real LLM agents).
 
+**Option A --- Placeholder (no API key, instant):**
 ```bash
 python scripts/first_formation.py
 ```
+Uses placeholder responses. You'll see the full physics --- steric hindrance, quorum sensing, phase transitions --- but the artifact content won't be meaningful.
 
-**What you'll see:**
+**Option B --- Live with real LLM agents:**
+```bash
+export ANTHROPIC_API_KEY="your-key-here"   # Mac/Linux
+set ANTHROPIC_API_KEY=your-key-here        # Windows CMD
+python scripts/first_formation_live.py
+```
+
+**What you'll see (live):**
 
 1. A patent application grammar loads (3 rules, 12 choke prims)
-2. 6 agents spawn (2 researchers, 2 claims drafters, 2 spec writers)
+2. 6 agents spawn --- 2 researchers (Sonnet), 2 claims drafters (Opus), 2 spec writers (Sonnet)
 3. On tick 0, **steric hindrance fires** --- 3 agents get shadowed by LIVRPS composition
-4. The 3 winners keep authoring. Resolvins accumulate. Phases advance.
-5. Macrophage system catches re-entrant patterns (expected with placeholder LLM)
-6. Final artifact has 8 populated content entries
-
-```
-The agents don't know about each other.
-They read the same stage. They write to shared paths.
-LIVRPS resolves who wins. The losers feel the substrate resist.
-That's the whole idea.
-```
+4. The 3 winners keep authoring across 25 ticks. Resolvins accumulate. Phases advance.
+5. Real structured content appears in prior art, claims, and specification sections
+6. Cost: roughly $0.14 (Haiku) to $1.66 (Sonnet) depending on model mix
 
 ---
 
@@ -358,16 +371,16 @@ That's the whole idea.
 pytest tests/ -v
 ```
 
-138 tests. Should all pass. Takes about 15 seconds (one test intentionally waits 7s to verify the timeout mechanism works).
+138 tests. Should all pass. Takes about 60 seconds (one test intentionally waits 30s to verify the timeout mechanism works).
 
 ---
 
 ### What's next?
 
 - **Read [ARCHITECTURE.md](ARCHITECTURE.md)** to understand the physics
-- **Swap in a real LLM** by passing an async callable to `run_formation()` in the orchestrator
 - **Write your own grammar** --- create a `.usda` file under `grammars/` following the patent application example
-- **Watch the agents adapt** --- with real LLM responses, frustrated agents will try different approaches instead of repeating
+- **Tune the prompt builder** --- `src/llm/prompt_builder.py` controls gradient-aware urgency and agent instructions
+- **Adjust tick parameters** --- timeout, max ticks, and refractory periods are all configurable per grammar
 
 ---
 
@@ -379,7 +392,7 @@ pytest tests/ -v
 | Weismann Barrier | Muller's Ratchet prevention | /grammar/ is read-only |
 | Platform Capacity | Grand Central model | 10 concurrent agents (V1) |
 | Refractory Period | Hypersynchrony prevention | 2 ticks hard lockout |
-| API Timeout | Tick synchronization | 7 seconds per agent |
+| API Timeout | Tick synchronization | 30 seconds per agent |
 | Semantic LOD | Context window protection | 3 tiers (Full/Schema/Summary) |
 | Phase Lock | Sheaf integrity | No state changes outside tick cycle |
 | USD Authoring | Segfault prevention | Single-threaded (D1) |

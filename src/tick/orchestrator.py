@@ -14,6 +14,7 @@ from typing import Any
 
 from pxr import Sdf, Usd
 
+from src.llm.prompt_builder import build_agent_prompt
 from src.agent.cadence import update_cadence
 from src.agent.concrescence import enter_concrescence
 from src.agent.loop import AgentState, should_invoke
@@ -105,19 +106,14 @@ async def run_tick(
         local_grad = compute_local_gradient(
             state.stage, state.schema_paths, agent.target_paths
         )
-        prompt_parts = [
-            f"Agent: {agent.agent_id}",
-            f"Rule: {agent.rule.name}",
-            f"Model: {agent.rule.agent_model}",
-            f"Target paths: {agent.target_paths}",
-            f"Local gradient: {local_grad:.3f}",
-            f"Global gradient: {global_gradient:.3f}",
-            f"Tick: {state.tick_count}",
-            "--- Composed Stage View ---",
-        ]
-        for path, view in filtered.items():
-            prompt_parts.append(view)
-        prompts[agent.agent_id] = "\n".join(prompt_parts)
+        prompts[agent.agent_id] = build_agent_prompt(
+            agent=agent,
+            global_gradient=global_gradient,
+            local_gradient=local_grad,
+            filtered_stage_views=filtered,
+            tick=state.tick_count,
+            task_description=state.grammar.name.replace("_", " ").title(),
+        )
 
     # 4-5. INVOKE + COLLECT — parallel LLM calls with timeout
     responses: dict[str, str | None] = {}

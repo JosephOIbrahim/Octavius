@@ -221,27 +221,153 @@ Macrophage: catches re-entrant limit cycles (expected with placeholder LLM)
 
 ---
 
-## Quickstart
+## Getting Started
+
+**5 steps. ~5 minutes. You'll see agents running at the end.**
+
+---
+
+### Before You Start
+
+You need two things installed. If you're an artist with Houdini/Solaris experience, you probably have both already.
+
+| What | Why | How to check |
+|---|---|---|
+| **Python 3.12** | Runtime (3.13+ won't work yet) | `python --version` should say 3.12.x |
+| **Git** | To clone this repo | `git --version` should show anything |
+
+> **Don't have Python 3.12?**
+> - **Windows:** Download from [python.org/downloads](https://www.python.org/downloads/release/python-31210/). Check "Add to PATH" during install.
+> - **Mac:** `brew install python@3.12`
+> - **Linux:** `sudo apt install python3.12 python3.12-venv`
+
+---
+
+### Step 1 of 5 --- Get the code
 
 ```bash
-# Prerequisites: Python 3.12, USD 26.03 (via usd-core)
-
-# Clone and setup
 git clone https://github.com/JosephOIbrahim/Octavius.git
 cd Octavius
+```
+
+**You should see:** A folder with `ARCHITECTURE.md`, `CLAUDE.md`, `README.md`, `src/`, `tests/`, etc.
+
+---
+
+### Step 2 of 5 --- Create an isolated environment
+
+This keeps Octavius's dependencies separate from everything else on your machine. Nothing outside this folder gets touched.
+
+**Windows (PowerShell or CMD):**
+```bash
 python -m venv .venv
-.venv/Scripts/activate  # or source .venv/bin/activate on Linux/Mac
+.venv\Scripts\activate
+```
+
+**Mac / Linux:**
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+```
+
+**You should see:** Your terminal prompt now starts with `(.venv)`. That means you're inside the isolated environment.
+
+> **If `python` gives you 3.13 or 3.14:** Use `python3.12` explicitly instead of `python` in every command below.
+
+---
+
+### Step 3 of 5 --- Install dependencies
+
+```bash
 pip install -e ".[dev]"
+```
 
-# Verify
+This installs everything Octavius needs: USD (the scene description engine), Pydantic, Anthropic SDK, pytest, and the linter. The `-e` means "editable" --- if you modify the code, you don't need to reinstall.
+
+**You should see:** A wall of text ending with `Successfully installed ...` and a list of packages including `usd-core`.
+
+> **If this fails:** The most common issue is Python version. `usd-core` requires Python 3.12. Run `python --version` inside your `.venv` to double-check.
+
+---
+
+### Step 4 of 5 --- Verify everything works
+
+```bash
 python scripts/health_check.py
+```
 
-# Run first formation (placeholder LLM)
+**You should see:**
+```
+============================================================
+OCTAVIUS HEALTH CHECK
+============================================================
+
+[USD]
+  USD version: (0, 26, 3)
+
+[Modules]
+  src.stage: OK
+  src.grammar: OK
+  src.agent: OK
+  src.tick: OK
+  src.immune: OK
+  src.resolvin: OK
+  src.mcp: OK
+
+[Grammar]
+  Grammar: patent_application (3 rules, 4 skeleton sections)
+
+============================================================
+ALL CHECKS PASSED
+============================================================
+```
+
+**If something says FAILED:** Read the error message. It almost always tells you exactly what's missing.
+
+---
+
+### Step 5 of 5 --- Run your first formation
+
+This is the good part. Watch 6 agents spawn, compete, and coordinate on a shared USD stage.
+
+```bash
 python scripts/first_formation.py
+```
 
-# Run tests
+**What you'll see:**
+
+1. A patent application grammar loads (3 rules, 12 choke prims)
+2. 6 agents spawn (2 researchers, 2 claims drafters, 2 spec writers)
+3. On tick 0, **steric hindrance fires** --- 3 agents get shadowed by LIVRPS composition
+4. The 3 winners keep authoring. Resolvins accumulate. Phases advance.
+5. Macrophage system catches re-entrant patterns (expected with placeholder LLM)
+6. Final artifact has 8 populated content entries
+
+```
+The agents don't know about each other.
+They read the same stage. They write to shared paths.
+LIVRPS resolves who wins. The losers feel the substrate resist.
+That's the whole idea.
+```
+
+---
+
+### Running the tests
+
+```bash
 pytest tests/ -v
 ```
+
+138 tests. Should all pass. Takes about 15 seconds (one test intentionally waits 7s to verify the timeout mechanism works).
+
+---
+
+### What's next?
+
+- **Read [ARCHITECTURE.md](ARCHITECTURE.md)** to understand the physics
+- **Swap in a real LLM** by passing an async callable to `run_formation()` in the orchestrator
+- **Write your own grammar** --- create a `.usda` file under `grammars/` following the patent application example
+- **Watch the agents adapt** --- with real LLM responses, frustrated agents will try different approaches instead of repeating
 
 ---
 

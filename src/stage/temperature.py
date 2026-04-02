@@ -9,7 +9,7 @@ Low temperature = uncontested territory.
 
 from __future__ import annotations
 
-from pxr import Sdf, Usd
+from pxr import Usd
 
 
 def compute_temperature(stage: Usd.Stage, prim_path: str) -> int:

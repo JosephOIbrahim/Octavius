@@ -1,0 +1,93 @@
+#usda 1.0
+(
+    doc = "Patent Application Grammar — V1 L-system definition for Octavius"
+)
+
+def "octavius"
+{
+    def "grammar"
+    {
+        def "patent_application"
+        {
+            string axiom = "decompose"
+            string growth_mode = "determinate"
+            string[] variant_sets = ["research", "synthesis", "review"]
+
+            def "rules"
+            {
+                def "prior_art_researcher"
+                {
+                    string condition = "decompose"
+                    int branching = 2
+                    string agent_model = "sonnet"
+                    string[] tool_budget = ["web_search", "document_read"]
+                    string scope = "/octavius/artifact/prior_art"
+                    string[] target_paths = ["/octavius/artifact/prior_art/domain_a", "/octavius/artifact/prior_art/domain_b", "/octavius/artifact/prior_art/domain_c"]
+                    string output_schema = "structured_reference"
+                    int max_ticks = 15
+                    float resolvin_rate = 1.0
+                    int inhibit_scope = 1
+                    int read_scope = 2
+                    int refractory_ticks = 2
+                }
+
+                def "claims_drafter"
+                {
+                    string condition = "decompose"
+                    int branching = 2
+                    string agent_model = "opus"
+                    string[] tool_budget = ["document_read"]
+                    string scope = "/octavius/artifact/claims"
+                    string[] target_paths = ["/octavius/artifact/claims/independent", "/octavius/artifact/claims/dependent"]
+                    string output_schema = "patent_claim"
+                    int max_ticks = 20
+                    float resolvin_rate = 0.8
+                    int inhibit_scope = 2
+                    int read_scope = 3
+                    int refractory_ticks = 2
+                }
+
+                def "spec_writer"
+                {
+                    string condition = "decompose"
+                    int branching = 2
+                    string agent_model = "sonnet"
+                    string[] tool_budget = ["document_read", "code_read"]
+                    string scope = "/octavius/artifact/specification"
+                    string[] target_paths = ["/octavius/artifact/specification/background", "/octavius/artifact/specification/detailed_description", "/octavius/artifact/specification/embodiments"]
+                    string output_schema = "patent_section"
+                    int max_ticks = 20
+                    float resolvin_rate = 1.0
+                    int inhibit_scope = 1
+                    int read_scope = 2
+                    int refractory_ticks = 2
+                }
+            }
+
+            def "target_skeleton"
+            {
+                def "prior_art"
+                {
+                    def "domain_a" {}
+                    def "domain_b" {}
+                    def "domain_c" {}
+                }
+
+                def "claims"
+                {
+                    def "independent" {}
+                    def "dependent" {}
+                }
+
+                def "specification"
+                {
+                    def "background" {}
+                    def "detailed_description" {}
+                    def "embodiments" {}
+                }
+
+                def "competitive_landscape" {}
+            }
+        }
+    }
+}

@@ -1,0 +1,32 @@
+#usda 1.0
+(
+    doc = "Patent Application Target Skeleton — choke prim structure"
+)
+
+def "octavius"
+{
+    def "artifact"
+    {
+        def "prior_art"
+        {
+            def "domain_a" {}
+            def "domain_b" {}
+            def "domain_c" {}
+        }
+
+        def "claims"
+        {
+            def "independent" {}
+            def "dependent" {}
+        }
+
+        def "specification"
+        {
+            def "background" {}
+            def "detailed_description" {}
+            def "embodiments" {}
+        }
+
+        def "competitive_landscape" {}
+    }
+}

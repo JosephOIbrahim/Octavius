@@ -12,12 +12,14 @@ from pxr import Sdf, Usd
 
 
 def compose_stage(stage: Usd.Stage) -> None:
-    """Ensure USD composition is current by reloading modified sublayers.
+    """Ensure USD composition is current.
 
-    USD composes lazily. After sublayer edits, call this to force the
-    composed global section to reflect all sublayer opinions.
+    USD composes lazily via LIVRPS. For in-memory stages with anonymous
+    sublayers, composition is already up-to-date — Reload() would destroy
+    anonymous layer edits. For file-backed stages, we reload.
     """
-    stage.Reload()
+    if not stage.GetRootLayer().anonymous:
+        stage.Reload()
 
 
 def add_sublayer(

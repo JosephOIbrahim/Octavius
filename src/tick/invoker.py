@@ -121,11 +121,17 @@ def author_response_to_sublayer(
         agent_layer: The agent's sublayer to author into.
     """
     for target_path in agent.target_paths:
-        # Ensure prim exists in agent's sublayer
-        Sdf.CreatePrimInLayer(agent_layer, target_path)
-
-        # Author the response content as an attribute on the composed stage
-        prim = stage.OverridePrim(target_path)
-        if prim.IsValid():
-            attr = prim.CreateAttribute("content", Sdf.ValueTypeNames.String)
-            attr.Set(response)
+        # Author directly into the agent's sublayer using Sdf API
+        # This ensures LIVRPS can resolve which agent's opinion wins
+        prim_spec = Sdf.CreatePrimInLayer(agent_layer, target_path)
+        if prim_spec:
+            # Check if attribute already exists in this layer (re-authoring)
+            existing = prim_spec.attributes.get("content")
+            if existing:
+                existing.default = response
+            else:
+                attr_spec = Sdf.AttributeSpec(
+                    prim_spec, "content", Sdf.ValueTypeNames.String
+                )
+                if attr_spec:
+                    attr_spec.default = response

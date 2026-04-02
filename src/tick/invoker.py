@@ -24,7 +24,7 @@ from src.agent.loop import AgentState
 logger = logging.getLogger(__name__)
 
 # Hard timeout per agent per §7.2
-AGENT_TIMEOUT_SECONDS = 7.0
+AGENT_TIMEOUT_SECONDS = 30.0
 
 # CFL condition: max tokens per agent per tick (§3.3)
 MAX_TOKENS_PER_TICK = 1000

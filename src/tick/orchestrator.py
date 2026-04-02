@@ -97,6 +97,7 @@ async def run_tick(
         a for a in state.active_agents
         if not state.halt_latch.is_latched(a.agent_id)
     ]
+    logger.info("Tick %d: %d invocable agents of %d total, gradient=%.3f", state.tick_count, len(invocable), len(state.agents), global_gradient)
 
     # 3. DISTRIBUTE — build per-agent prompts with LOD-filtered composed state
     prompts: dict[str, str] = {}
@@ -143,6 +144,9 @@ async def run_tick(
     # 7. EVALUATE — cadence check per agent
     for agent in state.agents:
         if agent.status == AgentStatus.CONCRESCENCE:
+            continue
+
+        if agent.status == AgentStatus.REFRACTORY:
             continue
 
         layer = state.agent_layers.get(agent.agent_id)

@@ -59,7 +59,7 @@ async def invoke_agent_llm(
             llm_callable(prompt, agent.rule.agent_model, MAX_TOKENS_PER_TICK),
             timeout=AGENT_TIMEOUT_SECONDS,
         )
-        return response
+        return str(response)
     except TimeoutError:
         logger.warning("Agent %s timed out after %ss", agent.agent_id, AGENT_TIMEOUT_SECONDS)
         return None
@@ -94,11 +94,11 @@ async def invoke_agents_parallel(
 
     responses: dict[str, str | None] = {}
     for agent_id, result in zip(agent_ids, results):
-        if isinstance(result, Exception):
+        if isinstance(result, BaseException):
             logger.error("Agent %s invocation failed: %s", agent_id, result)
             responses[agent_id] = None
         else:
-            responses[agent_id] = result
+            responses[agent_id] = result  # type: ignore[assignment]
 
     return responses
 

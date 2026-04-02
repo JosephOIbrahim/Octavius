@@ -9,13 +9,12 @@ TICK t:
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
 from pxr import Sdf, Usd
 
-from src.agent.cadence import CadenceState, update_cadence
+from src.agent.cadence import update_cadence
 from src.agent.concrescence import enter_concrescence
 from src.agent.loop import AgentState, should_invoke
 from src.agent.refractory import enter_refractory
@@ -132,7 +131,10 @@ async def run_tick(
             # Timeout → forced refractory (D3)
             agent.cadence = enter_refractory(agent.cadence, ticks=1)
             agent.status = AgentStatus.REFRACTORY
-            logger.warning("Tick %d: Agent %s timed out → refractory", state.tick_count, agent.agent_id)
+            logger.warning(
+                "Tick %d: Agent %s timed out → refractory",
+                state.tick_count, agent.agent_id,
+            )
             continue
 
         layer = state.agent_layers.get(agent.agent_id)
@@ -193,7 +195,9 @@ async def run_tick(
             logger.info(
                 "Tick %d: Quorum reached. Phase → %s",
                 state.tick_count,
-                state.grammar.variant_sets[new_phase] if new_phase < len(state.grammar.variant_sets) else "exhausted",
+                state.grammar.variant_sets[new_phase]
+                if new_phase < len(state.grammar.variant_sets)
+                else "exhausted",
             )
         else:
             logger.info("Tick %d: All phases exhausted.", state.tick_count)

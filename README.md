@@ -12,6 +12,10 @@ v0.9.0 --- First live formation. Real LLM agents. Intrinsic concrescence.
 
 ---
 
+SYNAPSE v5.67.2 uses Octavius's private context composition in its optional
+memory LOOP. See the [integration record](docs/synapse-loop.md) for the exact
+qualified sources and scope; the SYNAPSE path does not run agent formation.
+
 ## What Makes This Different
 
 Every multi-agent framework coordinates agents through message passing. Octavius coordinates agents through **stigmergy** --- agents modify a shared substrate, and other agents react to the modified environment. Like termites building arches, like neurons in a bioelectric field, like dancers in a Busby Berkeley choreography.

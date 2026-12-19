@@ -3,7 +3,7 @@
 **Module:** `src/memory/` (new), `src/tick/memory_tick.py` (new), `src/llm/request_callable.py` (new), `rust/octavius_native/` (new, optional wheel)
 **Architecture Sections:** §2.3, §2.4, §3.1, §3.3, §3.4, §3.6, §4.2, §4.4, §5.1, §7.1, §7.2, §9; D1, D2, D3, D4
 **Author:** ARCHITECT
-**Status:** Approved at the human gate on 2026-12-19: Decisions 1 to 7 as recommended. Corrected the same day after the CRUCIBLE review, keeping every approved decision true; three open questions (Q1 to Q3) wait for Joe (§10)
+**Status:** Approved at the human gate on 2026-12-19: Decisions 1 to 7 as recommended. Corrected the same day after the CRUCIBLE review. Joe answered the three follow-up questions with the recommended options: Q1 and Q2 are applied, and Q3 keeps Decision 4 as approved (§10)
 **Date:** 2026-12-19
 **Baseline:** `main` at `2f75e8e` (v0.9.0 plus two documentation commits), 138 tests passing in 60.98 s
 **References:** "ARCH §N" points into ARCHITECTURE.md; a bare "§N" points into this document.
@@ -239,7 +239,7 @@ class MemoryConfig:
     excerpt_bytes: int = 600          # EXCERPT keeps at most this many leading bytes
     note_max_bytes: int = 500
     max_links_per_tick: int = 8
-    full_distance: int = 1            # graph distance at or below this renders FULL
+    full_distance: int = 1            # distance at or below this renders FULL, capped at read_scope
     enforce_max_ticks: bool = True    # rule.max_ticks becomes the agent's lifetime cap
     memo_hold: bool = True            # Decision 1(c)
     sheaf_check: str = "raise"        # "raise" | "log"
@@ -620,8 +620,8 @@ def count_down(agents: Sequence[AgentState], entered_this_tick: AbstractSet[str]
 def at_fixed_point(n_live: int, n_held: int, n_invoked: int,
                    heads_before: bytes, heads_after: bytes) -> bool:
     """True when no agent was invoked this tick, every live (non-concrescent) agent was
-    held, at least one was, and the heads digest did not change. A halt-latched agent is
-    live and is never held, so it blocks the fixed point (§6.4(d))."""
+    held, at least one was, and the heads digest did not change. Live means neither
+    concrescent nor halt-latched (Q1), so a latched agent never blocks the fixed point."""
 ```
 
 Concrescence calls `enter_concrescence(stage, agent_id, agent_layer)` unchanged, so the metadata and fossil record look as they do today. The reason (`satiated` or `lifetime`) is recorded only in `TickReceipt.concrescences`. Status classification reuses `classify_agent_status(gain, local_gradient, cadence)` from `src/agent/satiety.py` unchanged. The memory path passes `gain_this_tick` where the legacy path passes standing ownership. The ARCH §3.4 table is the same.
@@ -875,14 +875,14 @@ The heads digest, gain, intents and rendering stay in Python. `hashlib` is alrea
 ### 6.1 Data Flow, Phase by Phase (memory path)
 
 1. **COMPOSE.** `compose_stage(stage)`, unchanged. Anonymous stages are not reloaded, so anonymous layer edits are retained.
-2. **MEASURE.** `take_snapshot` reads every artifact path once, plus each agent's note and the resolvin names (§6.2). `trail.record` appends changed heads. If any head now differs from the head sealed at the last ADVANCE, the stage changed outside the tick: `SheafBreachError` is raised, or logged when `sheaf_check = "log"`. The global gradient and the absorbing-state check are unchanged, and the absorbing state still completes the formation here, as it does today.
+2. **MEASURE.** `take_snapshot` reads every artifact path once, plus each agent's note and the resolvin names (§6.2). `trail.record` appends changed heads. If any head now differs from the head sealed at the last ADVANCE, the stage changed outside the tick: `SheafBreachError` is raised, or logged when `sheaf_check = "log"`. The global gradient is unchanged. The absorbing-state check is the legacy one, except that its active count leaves out halt-latched agents (Q1), and the absorbing state still completes the formation here, as it does today.
 3. **DISTRIBUTE.** A halt-latched agent is skipped, as on the legacy path: it is not invoked, not held and keeps its status, and the receipt lists it in `latched`. For each other ACTIVE agent: if `config.enforce_max_ticks` is set and the agent has been invoked `rule.max_ticks` times, it concresces with reason `lifetime` and is skipped. Otherwise compute its local gradient and collect one `AgentViewSpec`. The planner runs once for all agents. Each plan is rendered and turned into an `AgentRequest`. If `config.memo_hold` is set and `should_hold` is true, the agent is held: no call is made, the outcome is `memo_held`, and the agent becomes REFRACTORY with counter `MEMO_HOLD_TICKS` (§6.4(c)).
 4. **INVOKE and 5. COLLECT.** `asyncio.gather` over the request callable, each wrapped in `asyncio.wait_for(…, config.call_timeout_s)`, which defaults to `AGENT_TIMEOUT_SECONDS` (30 s). No USD access happens in this phase (D1). A timeout or an exception returns None (D3).
 6. **AUTHOR.** In fixed agent order: `parse_reply`, then `apply_intents` on the orchestrator thread inside one `Sdf.ChangeBlock`. `record_write(agent_id, path)` is called for every applied write, on every target. Rejections go to the receipt.
 7. **EVALUATE.** `compose_stage`, then observe the written paths. For each agent invoked this tick that returned a reply: compute `gain_this_tick`, then `update_cadence(cadence, gain_t, local_gradient, rate)` and `classify_agent_status(gain_t, local_gradient, cadence)`. FRUSTRATED leads to `enter_refractory(rule.refractory_ticks)` (D4). SATIATED leads to `enter_concrescence`. Resolvins are emitted here with `emit_resolvin(stage, agent_id, tick, gain_t, rate)`, because gain is only known after the post-author compose. ARCH §7.1 lists resolvin writes under AUTHOR; emitting them in EVALUATE keeps them inside the same tick, so the sheaf holds. Last, `count_down` runs: every REFRACTORY agent that did not enter refractory through D3 or D4 in this tick counts down by one with `tick_refractory`, and returns to ACTIVE at zero. A timed-out agent therefore misses exactly one tick and a frustrated one misses `rule.refractory_ticks` ticks, as D3 and D4 say. A held agent returns to ACTIVE in the same tick, so its hold is checked again at the next DISTRIBUTE. Agents are not re-classified while refractory, which keeps the intent of commit `e4fa2e0` (F14).
 8. **IMMUNE.** `immune_callable(stage, agents)`, unchanged signature.
 9. **QUORUM.** `check_quorum(count_resolvins(stage), n_active, alpha)`. The memory path counts resolvin prims, so the counter and the namespace agree (F7).
-10. **ADVANCE.** Increment the tick. Re-observe everything the trail covers (§6.2), which catches any write made in IMMUNE or QUORUM, and seal the heads digest. Write the `TickReceipt`. Completion is checked in this order: all agents concrescent (`all_concrescent`), then the fixed point (`fixed_point`, §6.4(d)). The absorbing state is checked at MEASURE, as on the legacy path. A halt-latched agent is neither concrescent nor held, so while one stays latched no completion route fires and the formation ends at `run_formation`'s `max_ticks` (50 by default), as it does on the legacy path.
+10. **ADVANCE.** Increment the tick. Re-observe everything the trail covers (§6.2), which catches any write made in IMMUNE or QUORUM, and seal the heads digest. Write the `TickReceipt`. Completion is checked in this order: no live agent remains, because every agent is concrescent or halt-latched (`all_concrescent`), then the fixed point (`fixed_point`, §6.4(d)). The absorbing state is checked at MEASURE. A halt-latched agent is not live (Q1): it does not hold any completion route open, and the receipt that completes the formation names it in `latched`. QUORUM's `n_active` is unchanged from the legacy path.
 
 ### 6.2 Digest and Integer Discipline
 
@@ -913,7 +913,7 @@ DUPLICATE  [{display path}] identical to [{earlier display path}]\n
 1. Compute the distance of every path id from the agent's targets, as defined above.
 2. Add every target, in ascending path id, whatever the budget. A target whose `digest_id` is not -1 and matches an earlier item in the plan is added as DUPLICATE of that item; every other target is added at FULL. These are the agent's own memory and are never cut. If their total exceeds the budget, set `over_budget`.
 3. Order all other path ids by `(distance, path_id)`.
-4. For each candidate: if its `digest_id` is not -1 and matches an earlier item in the plan that shows its text (FULL or EXCERPT), try DUPLICATE of the first such item, then HEADLINE. Otherwise the desired level is FULL at `distance <= full_distance`, else EXCERPT at `distance <= read_scope`, else HEADLINE. FULL is tested first, so when `read_scope` is below `full_distance`, a prim at distance `full_distance` still renders FULL. The planner tries the desired level, then each lower level down to HEADLINE. The first level whose cost fits the remaining budget is taken. If none fits, the candidate counts in `omitted`.
+4. For each candidate: if its `digest_id` is not -1 and matches an earlier item in the plan that shows its text (FULL or EXCERPT), try DUPLICATE of the first such item, then HEADLINE. Otherwise the desired level is FULL at `distance <= min(full_distance, read_scope)`, else EXCERPT at `distance <= read_scope`, else HEADLINE. FULL is capped at `read_scope` (Q2), so `read_scope` is always the read radius ARCH §4.2 defines: nothing beyond it renders more than a headline. The planner tries the desired level, then each lower level down to HEADLINE. The first level whose cost fits the remaining budget is taken. If none fits, the candidate counts in `omitted`.
 5. Return the items in plan order with `used_bytes`.
 
 The pseudocode below is normative. Where it and the prose differ, the pseudocode wins, and the Rust copy follows it line for line. `sat_add` saturates at `2**64 - 1`, so the Python oracle and the `u64` Rust copy agree on budgets near the maximum.
@@ -940,7 +940,7 @@ plan(spec, graph, inputs):
             tries = [(DUPLICATE, dup_fixed + path_bytes[p] + path_bytes[q], q),
                      (HEADLINE, cost[p][HEADLINE], -1)]
         else:
-            start = FULL if dist[p] <= full_distance
+            start = FULL if dist[p] <= min(full_distance, spec.read_scope)
                     else EXCERPT if dist[p] <= spec.read_scope else HEADLINE
             tries = [(lvl, cost[p][lvl], -1) for lvl in (FULL, EXCERPT, HEADLINE) if lvl >= start]
         for (lvl, c, q) in tries:
@@ -953,13 +953,13 @@ plan(spec, graph, inputs):
     return ViewPlan(spec.agent_id, items, spec.budget_bytes, used, omitted, over_budget)
 ```
 
-A scratch transcription of this pseudocode, run on the patent skeleton with 3,500-byte sections, gives 14,009 bytes for the prior-art view with nothing omitted (§5.2). It also gives DUPLICATE for the second of two equal targets, no DUPLICATE among empty paths at tick 0, FULL at distance 1 with `read_scope = 0`, only the targets under a 1-byte budget, and FULL at distance 1 for a linked section whose sibling stays at distance 2.
+A scratch transcription of this pseudocode, run on the patent skeleton with 3,500-byte sections, gives 14,009 bytes for the prior-art view with nothing omitted (§5.2). It also gives DUPLICATE for the second of two equal targets, no DUPLICATE among empty paths at tick 0, HEADLINE at distance 1 with `read_scope = 0`, only the targets under a 1-byte budget, and FULL at distance 1 for a linked section whose sibling stays at distance 2.
 
 **Costs.** `cost[p]` holds the exact rendered bytes of FULL, EXCERPT and HEADLINE for path `p`. A DUPLICATE of `q` costs `dup_fixed + path_bytes[p] + path_bytes[q]`, where `dup_fixed` is the byte length of the fixed text `[] identical to []\n`. All arithmetic is on unsigned 64-bit integers, and "fits" means `used + cost <= budget`.
 
 **Rendering order.** The renderer groups items into stable (winning digest unchanged since the agent's last invocation) and volatile (changed), then sorts each group by path id. Reordering does not change the byte total. Stable-first order is what makes the prefix cacheable in M3.
 
-**What changes for the patent grammar at V1.** Each rule's agents target every leaf of their own section, so each agent sees its own section in full. The leaves of the other two sections sit two parent levels away, inside `read_scope` 2 (prior art, specification) and 3 (claims), so they render as 600-byte excerpts. Today the agent sees only `0 descendant prims, 1 authored attrs` for them (F5). Each blob appears once in a view, not once per target (F4). Every rule's `read_scope` is at least `full_distance`, so the FULL-first precedence above changes nothing at V1.
+**What changes for the patent grammar at V1.** Each rule's agents target every leaf of their own section, so each agent sees its own section in full. The leaves of the other two sections sit two parent levels away, inside `read_scope` 2 (prior art, specification) and 3 (claims), so they render as 600-byte excerpts. Today the agent sees only `0 descendant prims, 1 authored attrs` for them (F5). Each blob appears once in a view, not once per target (F4). Every rule's `read_scope` is at least `full_distance`, so the cap above changes nothing at V1.
 
 ### 6.4 Cadence Rulings (Decision 1)
 
@@ -969,7 +969,7 @@ A scratch transcription of this pseudocode, run on the patent skeleton with 3,50
 
 **(c) Memo hold, inside refractory.** D4 retries a frustrated agent because, in its own words, "on wake, mean field will have changed". When an agent wakes, its last completed invocation produced no gain, and its new request digest equals that invocation's, the mean field did not change and the call would repeat itself. The agent is held instead: it makes no call, is REFRACTORY for this tick with counter `MEMO_HOLD_TICKS` (1), and is checked again at the next DISTRIBUTE. No status is added. The digest compared is `AgentRequest.state_digest`, which covers what the agent would see (each item's level and text digest, in path-id order) and its status block, but not how the items split into stable and volatile. The status block carries the agent's own note, so a new note means a call, not a hold. A wake after a call that itself saw changed items is held when nothing has changed since that call. A timeout or an error never leads to a hold, so transient failures are always retried.
 
-**(d) Fixed point and lifetime.** A tick in which no agent is invoked, every agent that is not concrescent is held, and the heads digest is unchanged completes the formation with `completion = "fixed_point"`, and the residual gradient is reported. An agent still counting down blocks the fixed point until it wakes and is either held or invoked. With `config.enforce_max_ticks` (the default), `rule.max_ticks` becomes each agent's lifetime cap: an agent invoked `max_ticks` times concresces with reason `lifetime`. A halt-latched agent is live and is never invoked or held, so, as approved, it blocks the fixed point and `all_concrescent`, just as it blocks the absorbing state on the legacy path. Whether a latched agent should stop counting as live is open question Q1 (§10).
+**(d) Fixed point and lifetime.** A tick in which no agent is invoked, every live agent (neither concrescent nor halt-latched) is held, and the heads digest is unchanged completes the formation with `completion = "fixed_point"`, and the residual gradient is reported. An agent still counting down blocks the fixed point until it wakes and is either held or invoked. With `config.enforce_max_ticks` (the default), `rule.max_ticks` becomes each agent's lifetime cap: an agent invoked `max_ticks` times concresces with reason `lifetime`. A halt-latched agent is not live (Q1, §10). It is never invoked or held, and it does not count toward any completion route, so halting one agent no longer holds the whole formation open until `run_formation`'s 50-tick limit, as it does on the legacy path. Its status is left as it was, nothing is authored for it, and the completing receipt names it. If its latch is cleared before the formation completes, it is live again and is invoked at the next DISTRIBUTE when ACTIVE.
 
 **(e) Refractory ends.** The memory path counts refractory down for agents it did not invoke and wakes them at zero (§6.1, step 7). Without this, D4's retry never happens (F14), and a single timeout keeps a formation from completing.
 
@@ -1064,11 +1064,11 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 27. **Resume after a crash (M4).** A partial last manifest line is ignored, and the formation resumes from the last complete tick.
 28. **Timeouts in a row.** Each timeout starts a new one-tick refractory. A timed-out call counts as an invocation toward `rule.max_ticks`, so an agent that always times out concresces with reason `lifetime`.
 29. **A hold while another agent counts down.** No fixed point is declared until the counting agent wakes and is either held or invoked.
-30. **A halt-latched agent.** It is skipped at DISTRIBUTE and listed in the receipt's `latched`. The other agents proceed. While it stays latched, no completion route fires and the formation ends at `run_formation`'s `max_ticks`, as on the legacy path (Q1 in §10 asks whether to change this). Cleared, it is invoked at the next DISTRIBUTE if ACTIVE.
+30. **A halt-latched agent.** It is skipped at DISTRIBUTE and listed in the receipt's `latched`. It is not live (Q1), so the other agents proceed and the formation completes without it, naming it in the completing receipt. If every agent is latched, no live agent remains and the formation completes as `all_concrescent` at that tick's ADVANCE with no calls. Cleared before completion, a latched ACTIVE agent is invoked at the next DISTRIBUTE.
 31. **A spec from an unregistered layer.** The session layer, or a sublayer inserted after `create`, is out of band: `SheafBreachError` under `sheaf_check = "raise"`; under `"log"` the layer is registered, logged and observed.
 32. **A legacy callable passed to a memory formation.** `run_memory_tick` raises TypeError before the first call, instead of turning every call into an error that counts toward the lifetime cap.
 33. **A repeated or unsorted target.** `AgentViewSpec` raises ValueError, and the native planner rejects the same input.
-34. **`read_scope` below `full_distance`.** FULL is tested first, so a prim at distance `full_distance` renders FULL. No V1 rule has this shape (Q2 in §10).
+34. **`read_scope` below `full_distance`.** FULL is capped at `read_scope` (Q2), so with `read_scope = 0` every prim other than the agent's targets renders as a headline or a DUPLICATE line. No V1 rule has this shape.
 35. **A shadowed write by a weaker layer.** The trail records the new stack, so the sheaf check and history see it, but the winning digest is unchanged, so `changed_tick`, other agents' views and their state digests do not move.
 
 ---
@@ -1095,7 +1095,7 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 9. **Fixed point.** A formation whose live agents are all held in one tick, with an unchanged heads digest, completes with `completion = "fixed_point"` and reports the residual gradient. With one agent still counting down, it does not complete until that agent wakes.
 10. **Lifetime cap.** An agent that writes new text on every call concresces after exactly `rule.max_ticks` invocations.
 11. **Refractory ends.** The scenario of A.9 (one agent fails on tick 0) run on the memory path invokes that agent again on tick 2, and the formation completes.
-12. **Halt latch.** A latched agent is never invoked or held, the other agents proceed, and the formation does not complete while it stays latched. Cleared, the agent is invoked at the next DISTRIBUTE.
+12. **Halt latch.** A latched agent is never invoked or held, the other agents proceed, and the formation completes without it, with the agent named in the completing receipt's `latched` and its status unchanged. Cleared before completion, the agent is invoked at the next DISTRIBUTE. With every agent latched, the formation completes at the first ADVANCE with no calls.
 13. **Placeholder isolation.** Two placeholder formations run back to back in one process, in either order, and both complete at `tick_count = 2` with 9 calls.
 
 ### 8.3 Memory Tests
@@ -1115,7 +1115,7 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 - **Determinism.** The same inputs give equal plans, item for item.
 - **Duplicates.** Equal digests render as DUPLICATE after the first occurrence that shows text (FULL or EXCERPT), own targets included. Empty and container paths never become DUPLICATE.
 - **Distance.** On a seeded tree where an agent targets one leaf of a section, its sibling leaves are at distance 1 and leaves of other top-level sections at distance 2. On the patent skeleton, where each rule targets every leaf of its section, the other sections' leaves are at distance 2. On seeded trees, the one-pass distance equals a brute-force minimum over targets of the climb to the lowest common ancestor.
-- **Read scope.** With `read_scope = 1`, other sections' leaves render HEADLINE; with `read_scope = 2`, they render EXCERPT. With `read_scope = 0` and `full_distance = 1`, a prim at distance 1 renders FULL, because FULL is tested first.
+- **Read scope.** With `read_scope = 1`, other sections' leaves render HEADLINE; with `read_scope = 2`, they render EXCERPT. With `read_scope = 0` and `full_distance = 1`, a prim at distance 1 renders HEADLINE, because FULL is capped at `read_scope`.
 - **Spec validation.** A repeated or unsorted target raises ValueError, in both planners.
 - **Links.** A `depends_on` link brings a distant section to distance 1, so it renders FULL. Its own siblings keep their tree distance.
 - **Empty and container paths.** Their HEADLINE forms render as specified.
@@ -1204,7 +1204,7 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 
 **Corrections after the gate (2026-12-19, CRUCIBLE review).** None of these changes what Decisions 1 to 7 say. Each one either fills a gap in the specification or makes a test measurable.
 
-- **Halt latch.** DISTRIBUTE skips latched agents, as the legacy path does. The approved fixed-point rule is stated for them, and a test is added (§6.1, §6.4(d), §8.2.12).
+- **Halt latch.** DISTRIBUTE skips latched agents, as the legacy path does, and a test is added (§6.1, §8.2.12). How they count for completion is Q1 below.
 - **Trail.** A content-addressed blob store keeps the text of every observed opinion, so "never loses an opinion" holds for text and not only for digests. Content loss is defined as `content_losses()`. `rebuild()` restores heads only (§4.1, §5.4).
 - **What views see.** `changed_tick` and `changed_since` follow the winning digest, so a shadowed peer write never moves another agent's view or state digest. The full stack still drives the sheaf check (§5.4, §5.6).
 - **Memo digest.** It is now canonical: items, levels and text digests in path-id order, plus the status block. A frustrated agent whose world did not change is held at its first wake, as Decision 1(c) intends (§5.6, §6.4(c)).
@@ -1216,14 +1216,14 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 - **E0 plumbing.** One named legacy-arm callable sends the thinking field and records usage. E0 reproduces the live script's loop as it stands, and both arms use `OCTAVIUS_MODEL_OVERRIDE=haiku`. `wrap_legacy_callable` is dropped (§5.3, §5.12, §8.7).
 - **Smaller items.** A type check stops a legacy callable from reaching the memory path. Unknown layers are specified. The timeout is injectable. E1a and E1b must each meet the ratio targets. The M3 history tool no longer names the authoring rule. The build commands run from the repository root (§5.4, §5.10, §6.5, §6.6, §8).
 
-**Open questions after the gate.** The document keeps the approved behaviour until Joe answers.
+**Questions after the gate, answered 2026-12-19.** Joe chose the recommended option on all three. Q1 and Q2 are applied in this document; Q3 keeps Decision 4 as approved.
 
 - **Q1. A halt-latched agent and completion (touches Decision 1(d)).**
-  *Recommended:* stop counting a latched agent as live. Completion then ignores it, and the receipt names it. *Turns on:* whether halting one agent should hold the whole formation open until `run_formation`'s 50-tick limit, which is what the approved rule and the legacy path do today. *Other paths:* keep the approved rule; or concresce a latched agent with a new reason `halt`, which writes a fossil and cannot be undone by clearing the latch. Needed before M1.
+  *Recommended:* stop counting a latched agent as live. Completion then ignores it, and the receipt names it. *Turns on:* whether halting one agent should hold the whole formation open until `run_formation`'s 50-tick limit, which is what the approved rule and the legacy path do today. *Other paths:* keep the approved rule; or concresce a latched agent with a new reason `halt`, which writes a fossil and cannot be undone by clearing the latch. **Answer:** recommended, applied in §5.8, §6.1, §6.4(d), §7 (30), §8.2 (12) and A2.
 - **Q2. `read_scope` below `full_distance` (touches amendment A3, Decision 6).**
-  *Recommended:* cap FULL at `min(full_distance, read_scope)`, so `read_scope` stays the read radius ARCH §4.2 defines and A3's wording holds in this corner. *Turns on:* which setting wins when a rule's `read_scope` is 0. No V1 rule has that shape, so nothing changes at V1. *Other path:* keep FULL-first, as specified now. Needed before M1, because the planner and its Rust copy follow it.
+  *Recommended:* cap FULL at `min(full_distance, read_scope)`, so `read_scope` stays the read radius ARCH §4.2 defines and A3's wording holds in this corner. *Turns on:* which setting wins when a rule's `read_scope` is 0. No V1 rule has that shape, so nothing changes at V1. *Other path:* keep FULL-first. **Answer:** recommended, applied in §5.2, §6.3 (prose and pseudocode), §7 (34) and §8.4.
 - **Q3. Model variables (touches Decision 4).**
-  *Recommended:* keep Decision 4 as approved, with the three `OCTAVIUS_MODEL_*` variables beside the existing `OCTAVIUS_MODEL_OVERRIDE`. Each points one tier at any model id without a code change, which keeps the execution model swappable. *Turns on:* three extra environment variables against one. CRUCIBLE proposed dropping them and using only the override. *Other path:* that, which leaves E0 and E1 unchanged. M0 builds the approved version unless Joe picks the other path.
+  *Recommended:* keep Decision 4 as approved, with the three `OCTAVIUS_MODEL_*` variables beside the existing `OCTAVIUS_MODEL_OVERRIDE`. Each points one tier at any model id without a code change, which keeps the execution model swappable. *Turns on:* three extra environment variables against one. CRUCIBLE proposed dropping them and using only the override. *Other path:* that, which leaves E0 and E1 unchanged. **Answer:** recommended; Decision 4 stands as approved, and M0 builds it.
 
 1. **Cadence rulings (§6.4: gain this tick, `nothing_to_add`, memo hold inside refractory, fixed point with lifetime cap, refractory countdown).**
    *Recommended:* approve all five. *Turns on:* whether v means "new structure this tick", as ARCH §3.3's text says, or "standing ownership", as the current code computes. Without (a), no formation can reach a fixed point.
@@ -1252,7 +1252,7 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 ## 11. Proposed ARCHITECTURE.md Amendments (not applied)
 
 - **A1, ARCH §3.3 and D2.** v is the gain this tick: target prims where the agent authored a new digest this tick and won `PropertyStack[0]`. Standing ownership is a separate measure.
-- **A2, ARCH §3.4, ARCH §3.6 and ARCH §7.1.** A refractory agent counts down once per tick in which it is not invoked and wakes at zero. A waking agent whose request is unchanged and whose last completed call produced no gain stays refractory for one more tick (memo hold). A tick in which no agent is invoked, every live agent is held and the heads digest is unchanged completes the formation as a fixed point, and the residual gradient is reported.
+- **A2, ARCH §3.4, ARCH §3.6 and ARCH §7.1.** A refractory agent counts down once per tick in which it is not invoked and wakes at zero. A waking agent whose request is unchanged and whose last completed call produced no gain stays refractory for one more tick (memo hold). A tick in which no agent is invoked, every live agent (neither concrescent nor halt-latched) is held and the heads digest is unchanged completes the formation as a fixed point, and the residual gradient is reported.
 - **A3, ARCH §4.2.** `max_ticks` is enforced as the agent's lifetime. `read_scope`, in parent levels, is the distance up to which other prims render as excerpts. `tool_budget` entry `"memory_read"` enables the read round.
 - **A4, ARCH §7.2.** The timeout is 7 s in ARCHITECTURE.md and D3 and 30 s in code and README (`src/tick/invoker.py:27`, `README.md:399`; commit `e4fa2e0` raised it). One value should win. This design uses `AGENT_TIMEOUT_SECONDS` as it stands and takes no side.
 
@@ -1387,4 +1387,4 @@ Pure-Rust USD readers exist, and two pure-Rust composition engines describe LIVR
 - **EXPERT (read-only).** Collected the Claude API facts in Appendix C from the official documentation.
 - **ARCHITECT.** Wrote this document from the code at `2f75e8e`, the findings above and ARCHITECTURE.md.
 - **MACROPHAGE (read-only audit).** Checked the protocol's required contents, naming against ruff, undefined names, numbers and cross-references, dependencies, markers and settings. It reported 17 findings, and ARCHITECT fixed all of them before the gate commit.
-- **CRUCIBLE (adversarial review).** Re-ran the walkthrough, the refractory countdown, file-backed composition, list-op composition and the envelope timing under pxr 26.03, using scratch scripts only. It reported 1 blocker, 11 important and 4 minor findings against the pre-MACROPHAGE text. Findings 2 and 7 were already closed by the MACROPHAGE fixes, and findings 1, 8 and 15 partly. The rest are fixed in the post-gate corrections (§10). Three choices that would change approved text are open questions Q1 to Q3, from findings 1, 8 and 12.
+- **CRUCIBLE (adversarial review).** Re-ran the walkthrough, the refractory countdown, file-backed composition, list-op composition and the envelope timing under pxr 26.03, using scratch scripts only. It reported 1 blocker, 11 important and 4 minor findings against the pre-MACROPHAGE text. Findings 2 and 7 were already closed by the MACROPHAGE fixes, and findings 1, 8 and 15 partly. The rest are fixed in the post-gate corrections (§10). Three choices that would change approved text went to Joe as Q1 to Q3, from findings 1, 8 and 12. He chose the recommended option on each.

@@ -1234,6 +1234,8 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 
 **Added after the gate, 2026-12-19, at Joe's request.** §8.4 gains the oracle property checks for the planner, and §8.6 draws its conformance cases from the same generator. This adds tests only, and Decisions 1 to 7 are unchanged. A scratch transcription of the §6.3 pseudocode satisfied all four properties on 5,000 seeded cases. The checks caught four deliberately broken planners: FULL-first without the Q2 cap, HEADLINE registering a digest, a skipped budget check, and a target dropped for budget.
 
+**A4 settled, 2026-12-19.** Joe chose the recommended option: the agent timeout is 30 s, as in `src/tick/invoker.py:27` and the README. This closes the point Decision 6 left open and changes none of Decisions 1 to 7. A4 is now approved text, like A1 to A3 (§11). ARCHITECTURE.md and D3's example in `CLAUDE.md` stay as they are until Joe applies the amendments. No code changes, so E0 still measures the system as built (Decision 7).
+
 1. **Cadence rulings (§6.4: gain this tick, `nothing_to_add`, memo hold inside refractory, fixed point with lifetime cap, refractory countdown).**
    *Recommended:* approve all five. *Turns on:* whether v means "new structure this tick", as ARCH §3.3's text says, or "standing ownership", as the current code computes. Without (a), no formation can reach a fixed point.
 
@@ -1263,7 +1265,35 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 - **A1, ARCH §3.3 and D2.** v is the gain this tick: target prims where the agent authored a new digest this tick and won `PropertyStack[0]`. Standing ownership is a separate measure.
 - **A2, ARCH §3.4, ARCH §3.6 and ARCH §7.1.** A refractory agent counts down once per tick in which it is not invoked and wakes at zero. A waking agent whose request is unchanged and whose last completed call produced no gain stays refractory for one more tick (memo hold). A tick in which no agent is invoked, every live agent (neither concrescent nor halt-latched) is held and the heads digest is unchanged completes the formation as a fixed point, and the residual gradient is reported.
 - **A3, ARCH §4.2.** `max_ticks` is enforced as the agent's lifetime. `read_scope`, in parent levels, is the distance up to which other prims render as excerpts. `tool_budget` entry `"memory_read"` enables the read round.
-- **A4, ARCH §7.2.** The timeout is 7 s in ARCHITECTURE.md and D3 and 30 s in code and README (`src/tick/invoker.py:27`, `README.md:399`; commit `e4fa2e0` raised it). One value should win. This design uses `AGENT_TIMEOUT_SECONDS` as it stands and takes no side.
+- **A4, ARCH §7.2.** The agent timeout disagrees across four sources:
+  - **7 s:** ARCHITECTURE.md (the §7.1 COLLECT line at `ARCHITECTURE.md:477`, §7.2 at `:488`, and the §8 constraint table at `:519`) and D3's example (`CLAUDE.md:343`).
+  - **30 s:** the code and the README (`src/tick/invoker.py:27`, `README.md:104` and `README.md:399`).
+
+  Commit `e4fa2e0` (2026-04-02) raised `AGENT_TIMEOUT_SECONDS` from 7.0 to 30.0 because "real Anthropic calls need more time". Its message records that the first live formation then ran all 25 ticks. This design uses `AGENT_TIMEOUT_SECONDS` as it stands (§5.2, §6.1).
+
+  *Recommended:* 30 s wins. When Joe applies the amendments, ARCH §7.1, §7.2 and §8 read 30 seconds, and D3's example reads `timeout=30.0`. No code changes.
+
+  *Evidence:*
+  - According to `e4fa2e0`, real calls needed more than 7 s, and with 30 s the first live formation "runs all 25 ticks". This is weaker evidence than it looks:
+    - "Timed out at 7 s" is inferred from the commit message.
+    - No call latency was recorded.
+    - The run used the old Sonnet id.
+    - The same commit also added the refractory skip (F14), so it is not a clean comparison of 7 s against 30 s.
+  - A reply may run to 1,000 output tokens (`MAX_TOKENS_PER_TICK`, `src/tick/invoker.py:30`). Finishing one in 7 s takes an average of about 143 tokens per second, with the wait for the first token counted. Finishing it in 30 s takes about 33. These figures are arithmetic on the cap, not measurements.
+  - On the legacy path a timeout is permanent. The timed-out agent stays REFRACTORY for the rest of the formation and is never invoked again (F14, A.9, §12.1). A cap that cuts valid calls removes agents, not ticks.
+  - The memory path reads `MemoryConfig.call_timeout_s`. It defaults to the constant and can be injected (§5.2), so neither value blocks M1.
+
+  *Turns on:* bounding a hung call's stall to 7 s instead of 30 s, against letting valid long replies finish. E0 and E1 record each call's latency (§5.3), so a tighter value can come later from those measurements rather than from the 7 s figure.
+
+  *Other path:* 7 s wins, and a FIX commit sets `AGENT_TIMEOUT_SECONDS` back to 7.0.
+  - **What else changes:** this document's `call_timeout_s = 30.0` default (§5.2, which a test holds equal to the constant) and the "(30 s)" in §6.1, plus `README.md:104`, `:378` and `:399`.
+  - **Cost:** made before E0, it changes the system E0 measures (Decision 7).
+  - **Cost:** until §12.1 is fixed, it can permanently drop agents whose calls run long.
+  - **Gain:** the legacy suite drops from about 61 s to about 15 s. The two timeout tests (`tests/test_tick.py:139` and `:211`) each wait out the full timeout, 30.00 s apiece today.
+
+  *Decisions touched:* Decision 6, which left A4 open. Settling A4 completes Decision 6 without changing A1 to A3 or the lock on ARCHITECTURE.md. The recommended option touches no other decision. The other path touches Decision 7 if it lands before E0.
+
+  **Answer, 2026-12-19:** recommended. Joe settled A4 at 30 s. A4 joins A1 to A3 as approved text, to be applied to ARCHITECTURE.md and to D3's example in `CLAUDE.md` when Joe chooses. Both files stay locked until then. No code changes.
 
 ---
 

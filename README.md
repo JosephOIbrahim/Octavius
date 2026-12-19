@@ -184,9 +184,11 @@ Steps 7 and 10 follow the amended spec. Today's tick loop does not count refract
 
 ---
 
-### Grammar System (as built)
+### Grammar System (as specified)
 
 The grammar decides which agents exist and what they compete for. It lives behind the Weismann Barrier, so no code path writes to it.
+
+Spawning agents and generating the choke prims work as drawn. The phase change works differently today. A quorum moves the formation to the next name in the grammar's phase list (research, synthesis, review), but no rules are swapped yet.
 
 ```mermaid
 graph TD
@@ -216,7 +218,7 @@ graph TD
 
 ### Module Map (as built)
 
-Each phase of the build is one package under `src/`. The arrows point from a package to the packages that use it.
+Each phase of the build is one package under `src/`. An arrow means the package it points to imports the package it starts from. The scripts in `scripts/` import every package and wire them together, so the immune system reaches the tick loop as an argument, not as an import. Only the scripts' three inputs that nothing else imports are drawn.
 
 ```mermaid
 graph LR
@@ -252,15 +254,20 @@ graph LR
     
     Stage --> GrammarMod
     Stage --> Agent
-    GrammarMod --> Agent
     Stage --> Tick
-    Agent --> Tick
+    Stage --> ImmuneMod
+    Stage --> Resolvin
+    Stage --> MCP
+    GrammarMod --> Agent
     GrammarMod --> Tick
-    ImmuneMod --> Tick
-    Resolvin --> Tick
+    Agent --> Tick
+    Agent --> ImmuneMod
+    Agent --> LLM
     LLM --> Tick
-    Tick --> MCP
+    Resolvin --> MCP
     Tick --> Scripts
+    ImmuneMod --> Scripts
+    MCP --> Scripts
     
     style Stage fill:#e3f2fd
     style Tick fill:#fff8e1
@@ -499,7 +506,7 @@ The memory design measured the current code before it proposed any change. These
 2. **Refractory agents never wake.** An agent that times out, fails or is frustrated stays refractory for the rest of the run, so D4's retry never happens (finding F14). The amended spec counts refractory down (A2).
 3. **`[SECTION COMPLETE]` overwrites content.** A reply that holds only the sentinel replaces the agent's earlier text (finding F3).
 4. **The `sonnet` model id is retired.** Calls to it fail (finding F13). Step 5 shows how to run on Haiku for now.
-5. **Cost grows with the stage, not the team.** At 200 agents and 2,000 prims, the substrate's own work takes about 8.4 seconds per tick, and each prompt holds about 213,000 characters (findings F9 and F10).
+5. **The substrate slows down at scale.** At 200 agents and 2,000 prims, the substrate's own work takes about 8.4 seconds per tick, most of it spent filtering the stage once for each agent. Each prompt then holds about 213,000 characters, a size set by the number of prims rather than the number of agents (findings F9 and F10).
 
 The memory path in milestone M1 addresses gaps 1, 2, 3 and 5. Milestone M0 updates the model map. Fixes for the legacy path itself, starting with the refractory countdown and the sentinel, follow the M1 gate.
 

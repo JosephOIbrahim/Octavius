@@ -3,6 +3,8 @@
 
 **Version:** 1.0.0 | **Author:** Joe Ibrahim | **Date:** April 2, 2026 | **Status:** LOCKED — Ready for implementation
 
+**Amended:** 2026-12-19 — A1 to A4 from `docs/designs/memory_design.md` §11, in §3.3, §3.4, §3.6, §4.2, §7.1, §7.2 and §8
+
 ---
 
 ## 1. Core Thesis
@@ -250,6 +252,8 @@ where:
   G = resolvin emission rate (proportional to semantic gain, kinetically delayed)
 ```
 
+**Gain this tick (amendment A1).** v is the gain this tick: target prims where the agent authored a new digest this tick and won `PropertyStack[0]`. Standing ownership is a separate measure.
+
 **CFL Condition (Hard Engineering Constraint):**
 Maximum tokens per agent per tick. Prevents chaotic bifurcation (period-doubling) when the discrete trajectory overshoots the attractor basin.
 
@@ -272,6 +276,8 @@ This is not a cost control measure. It is a physics constraint preserving cadenc
 | Epistemic Satiety | = 0 | = 0 | Substrate satisfies intent here | Concrescence |
 
 An agent that is merely LOSING a LIVRPS competition does not die. It adapts. An agent whose territory is COMPLETE perishes naturally.
+
+**Fixed point (amendment A2).** A tick in which no agent is invoked, every live agent (neither concrescent nor halt-latched) is held (§3.6) and the heads digest is unchanged completes the formation as a fixed point, and the residual gradient is reported. The heads digest is the digest of the composed state the run tracks, sealed at ADVANCE (§7.1).
 
 ### 3.5 Reflex Arc (Synchronous Latch)
 
@@ -304,8 +310,13 @@ REFRACTORY STATE:
              Agent's sublayer is frozen for N ticks.
   Purpose:  Allows the global LIVRPS composition to settle.
             Prevents hallucination during rest phases.
-  Exit:     After N ticks, agent re-enters SENSE phase with fresh composed read.
+  Countdown: Once per tick in which the agent is not invoked.
+  Exit:     At zero, agent wakes and re-enters SENSE phase with fresh composed read.
+  Memo hold: A waking agent whose request is unchanged and whose last completed
+             call produced no gain stays refractory for one more tick.
 ```
+
+Countdown, wake and memo hold: amendment A2.
 
 ---
 
@@ -342,6 +353,8 @@ Rule Prim: /octavius/grammar/{grammar_name}/rules/{rule_name}
   ├── read_scope:      int (composed stage read radius in parent levels)
   └── refractory_ticks:int (mandatory rest ticks, default 2)
 ```
+
+**Enforcement (amendment A3).** `max_ticks` is enforced as the agent's lifetime. `read_scope`, in parent levels, is the distance up to which other prims render as excerpts. `tool_budget` entry `"memory_read"` enables the read round (milestone M3 of the memory design, which returns to its own gate).
 
 ### 4.3 Turing Pattern Control
 
@@ -474,24 +487,26 @@ TICK t:
   2. MEASURE:     Compute gradient, semantic gain deltas, substrate temperature
   3. DISTRIBUTE:  Build per-agent prompts with LOD-filtered composed state
   4. INVOKE:      Parallel LLM calls for all active, non-refractory agents
-  5. COLLECT:     Gather responses (hard timeout: 7 seconds per agent)
+  5. COLLECT:     Gather responses (hard timeout: 30 seconds per agent)
   6. AUTHOR:      Write agent outputs to sublayers + resolvins to shared namespace
-  7. EVALUATE:    Run cadence check (Rulkov Map) per agent
+  7. EVALUATE:    Run cadence check (Rulkov Map) per agent; count refractory down (§3.6)
   8. IMMUNE:      Run macrophage sweep (schema, orphans, patterns)
   9. QUORUM:      Check resolvin concentration → formation transform if threshold met
-  10. ADVANCE:    Increment tick counter → TICK t+1
+  10. ADVANCE:    Increment tick counter, seal heads digest, check fixed point (§3.4) → TICK t+1
 ```
 
 ### 7.2 API Timeout
 
 ```
-AGENT_TIMEOUT = 7 seconds
+AGENT_TIMEOUT = 30 seconds
 
 If an agent's LLM call does not return within timeout:
   → Agent misses this tick's composition
   → Agent enters forced refractory for 1 tick
   → The heartbeat waits for no cell
 ```
+
+30 seconds: amendment A4. Commit `e4fa2e0` raised the value from 7 seconds because real calls needed more time; `src/tick/invoker.py` holds it as `AGENT_TIMEOUT_SECONDS`.
 
 ### 7.3 Scale Behavior
 
@@ -516,7 +531,7 @@ If an agent's LLM call does not return within timeout:
 | Token Gravity | Infinite branching prevention | Budget decays with hierarchy depth | Enabled (determinate) / Disabled (limit cycle) |
 | Mean Field Only | O(N) scaling | Agents read composed root only | Architectural |
 | Phase Lock | Sheaf integrity | No state changes outside tick cycle | Architectural |
-| API Timeout | Tick synchronization | Hard timeout per LLM invocation | 7 seconds |
+| API Timeout | Tick synchronization | Hard timeout per LLM invocation | 30 seconds |
 | Semantic LOD | Context window protection | Distance-based detail filtering | 3 tiers |
 
 ---

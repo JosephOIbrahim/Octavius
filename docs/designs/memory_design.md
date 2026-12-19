@@ -1260,7 +1260,9 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 
 ---
 
-## 11. Proposed ARCHITECTURE.md Amendments (not applied)
+## 11. ARCHITECTURE.md Amendments (applied 2026-12-19)
+
+Joe applied A1 to A4 to ARCHITECTURE.md on 2026-12-19, A4 to D3's example in `CLAUDE.md` (`timeout=30.0`), and a comment to D2's example saying that it computes standing ownership, not gain this tick (A1). The text below is the record of what was proposed and approved.
 
 - **A1, ARCH §3.3 and D2.** v is the gain this tick: target prims where the agent authored a new digest this tick and won `PropertyStack[0]`. Standing ownership is a separate measure.
 - **A2, ARCH §3.4, ARCH §3.6 and ARCH §7.1.** A refractory agent counts down once per tick in which it is not invoked and wakes at zero. A waking agent whose request is unchanged and whose last completed call produced no gain stays refractory for one more tick (memo hold). A tick in which no agent is invoked, every live agent (neither concrescent nor halt-latched) is held and the heads digest is unchanged completes the formation as a fixed point, and the residual gradient is reported.

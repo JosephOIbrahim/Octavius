@@ -335,12 +335,14 @@ await asyncio.gather(*[invoke_and_author(a) for a in active_agents])
 resolve_info = prim.GetAttribute(attr_name).GetResolveInfo()
 winning_layer = resolve_info.GetNode().layer
 semantic_gain = 1 if winning_layer == agent.sublayer else 0
+# A1 (ARCHITECTURE.md §3.3): this is standing ownership. Gain this tick (v)
+# also needs a new digest that the agent authored this tick.
 ```
 
 **D3 (Timeouts):**
 ```python
 try:
-    response = await asyncio.wait_for(invoke_llm(agent), timeout=7.0)
+    response = await asyncio.wait_for(invoke_llm(agent), timeout=30.0)
 except TimeoutError:
     log_to_macrophage(agent, "timeout")
     agent.semantic_gain = 0

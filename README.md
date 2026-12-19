@@ -375,7 +375,7 @@ python scripts/first_formation_live.py
 pytest tests/ -v
 ```
 
-138 tests. Should all pass. Takes about 60 seconds (one test intentionally waits 30s to verify the timeout mechanism works).
+138 tests. Should all pass. Takes about 60 seconds (two tests intentionally wait out the 30s timeout to verify the timeout mechanism works).
 
 ---
 

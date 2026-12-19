@@ -3,7 +3,7 @@
 **Module:** `src/memory/` (new), `src/tick/memory_tick.py` (new), `src/llm/request_callable.py` (new), `rust/octavius_native/` (new, optional wheel)
 **Architecture Sections:** §2.3, §2.4, §3.1, §3.3, §3.4, §3.6, §4.2, §4.4, §5.1, §7.1, §7.2, §9; D1, D2, D3, D4
 **Author:** ARCHITECT
-**Status:** Approved at the human gate on 2026-12-19: Decisions 1 to 7 as recommended (§10)
+**Status:** Approved at the human gate on 2026-12-19: Decisions 1 to 7 as recommended. Corrected the same day after the CRUCIBLE review, keeping every approved decision true; three open questions (Q1 to Q3) wait for Joe (§10)
 **Date:** 2026-12-19
 **Baseline:** `main` at `2f75e8e` (v0.9.0 plus two documentation commits), 138 tests passing in 60.98 s
 **References:** "ARCH §N" points into ARCHITECTURE.md; a bare "§N" points into this document.
@@ -20,7 +20,7 @@ This design adds an opt-in memory path. USD stays canonical and stays the judge 
 
 ## 1. Module Purpose
 
-Give each formation a memory that never loses an opinion, shows each agent a budgeted, distance-ordered slice of the composed artifact, and lets the tick cycle stop when nothing new survives composition.
+Give each formation a memory that never loses an opinion authored through the tick cycle, shows each agent a budgeted, distance-ordered slice of the composed artifact, and lets the tick cycle stop when nothing new survives composition.
 
 ---
 
@@ -72,10 +72,10 @@ In Octavius's own terms (ARCH §3.1), memory is the sublayer plus what the tick 
 ### 4.1 Principles
 
 1. **USD stays canonical and decides every winner.** The memory path reads `PropertyStack` after composition, as `compute_semantic_gain` does today (D2). Nothing outside `pxr` resolves opinions. No Rust code reads or writes USD.
-2. **Everything else is derived and rebuildable.** The trail, the graph and the view plans can be rebuilt from the stage at any tick boundary. A rebuild that disagrees with the running trail raises `SheafBreachError`.
+2. **Everything else is derived or append-only.** The current heads, the graph and the view plans can be rebuilt from the stage at any tick boundary, and a rebuild whose heads disagree with the running trail raises `SheafBreachError`. The trail's history and its blob store record what earlier ticks observed. They cannot be rebuilt from the stage, because a rewrite replaces the agent's earlier spec, so they are kept for the life of the formation.
 3. **The oracle comes first.** Every computation is specified and tested in Python. Rust enters only as a bit-identical copy of one oracle function, behind a switch, after a measured gate (§9, M2).
 4. **Opt-in, with the legacy path frozen.** `FormationState(memory=None)` runs the existing `run_tick` body unchanged. The 138 existing tests are invariants (C2).
-5. **The SYNAPSE envelope is frozen.** No file under `src/stage/` changes. The import closure of `src/stage/__init__.py` stays `pxr` plus the standard library.
+5. **The SYNAPSE envelope is frozen.** No file under `src/stage/` changes, and neither does `src/__init__.py` (empty today), because the worker imports the `src` package. The import closure of `src/stage/__init__.py` stays `pxr` plus the standard library.
 6. **Integers and digests cross every seam.** SHA-256 digests of UTF-8 bytes, byte lengths, interned ids and parts-per-million integers. No float crosses the native seam.
 
 ### 4.2 Shape
@@ -103,7 +103,7 @@ In Octavius's own terms (ARCH §3.1), memory is the sublayer plus what the tick 
 
 | File | Role | Milestone |
 |---|---|---|
-| `src/memory/__init__.py` | Public exports | M1 |
+| `src/memory/__init__.py` | Package marker in M0 (empty, so `src/memory/receipts.py` imports); public exports added in M1 | M0 |
 | `src/memory/types.py` | Value records | M1 |
 | `src/memory/config.py` | `MemoryConfig` | M1 |
 | `src/memory/receipts.py` | Phase clock, call and tick receipts, JSONL sink | M0 |
@@ -120,13 +120,13 @@ In Octavius's own terms (ARCH §3.1), memory is the sublayer plus what the tick 
 | `src/tick/memory_tick.py` | The memory-path tick cycle | M1 |
 | `src/tick/orchestrator.py` | `FormationState.memory`; dispatch at the top of `run_tick` | M1 |
 | `src/llm/request_callable.py` | Structured request with tools; usage for receipts | M1 |
-| `src/llm/anthropic_callable.py` | Model map overrides from the environment (Decision 4) | M0 |
+| `src/llm/anthropic_callable.py` | Model map, per-tier overrides and `thinking_param()` from the environment (Decision 4) | M0 |
 | `src/mcp/tools.py` | Three read-only memory tools | M4 |
 | `rust/octavius_native/` | Optional wheel: path tree and view planner; `Cargo.lock` committed | M2 |
 | `pyproject.toml` | Register the `native` and `native_fallback` pytest markers | M2 |
 | `tests/conftest.py` | Native verdict line, the unexpected-fallback guard, and the usage-error exit for REQUIRE without a wheel | M2 |
-| `scripts/bench_substrate.py` | Scale benchmark, no API calls | M0 |
-| `scripts/eval_formation.py` | Legacy versus memory A/B with a hard spend cap | M0, M1 |
+| `scripts/bench_substrate.py` | Scale benchmark and `--startup` timing, no API calls | M0 |
+| `scripts/eval_formation.py` | Legacy versus memory A/B with a hard spend cap; the legacy arm's callable and receipts | M0, M1 |
 
 ---
 
@@ -249,10 +249,12 @@ class MemoryConfig:
     # "model_default" sends no thinking field; "disabled" sends thinking={"type": "disabled"}
     thinking: str = "model_default"
     receipts_path: str | None = None  # JSONL file for TickReceipt lines; None writes nothing
+    call_timeout_s: float = 30.0      # AGENT_TIMEOUT_SECONDS; a test asserts the two match
 
     def __post_init__(self) -> None:
         """Raise ValueError for a non-positive budget, excerpt_bytes above the budget,
-        a negative distance, or an unknown sheaf_check, native or thinking value."""
+        a negative distance, a non-positive call_timeout_s, or an unknown sheaf_check, native
+        or thinking value."""
 ```
 
 The 24,000-byte budget comes from the V1 shape. Under §6.3 the prior-art agent's view is about 14,000 bytes: its three sections in full (10,500 bytes of text), the five sections owned by the other two rules as 600-byte excerpts, and one line each for the containers and the empty `competitive_landscape`. The claims and specification agents are the same size or smaller. V1 therefore loses nothing to the budget, and the budget binds only at scale.
@@ -285,7 +287,7 @@ class CallReceipt:
     stop_reason: str
     truncated: bool          # stop_reason == "max_tokens"
     rejections: tuple[str, ...]
-    request_digest: str      # hex sha256 of the state-dependent request bytes
+    request_digest: str      # hex of AgentRequest.state_digest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,6 +298,7 @@ class TickReceipt:
     concrescences: tuple[tuple[str, str], ...]  # (agent_id, reason); reason in CONCRESCENCE_REASONS
     n_invoked: int
     n_memo_held: int
+    latched: tuple[str, ...]  # agents the halt latch kept out of DISTRIBUTE this tick
     gradient_ppm: int        # global gradient × 1,000,000, rounded half to even
     heads_digest: str        # hex
     completion: str          # "" | "absorbing" | "all_concrescent" | "fixed_point"
@@ -313,12 +316,9 @@ class JsonlReceiptSink:
 
     def __init__(self, path: str) -> None: ...
     def write(self, receipt: TickReceipt) -> None: ...
-
-
-def wrap_legacy_callable(llm_callable, sink_calls: list[CallReceipt]):
-    """M0 only. Wraps a legacy (prompt, model, max_tokens) -> str callable so the live script
-    records latency per call. Token counts come from the script's existing cost tracker."""
 ```
+
+The E0 legacy arm records its `CallReceipt` lines in `scripts/eval_formation.py` (§8.7), where the response and its usage are in hand. `receipts.py` holds no callable wrapper.
 
 ### 5.4 `src/memory/trail.py`
 
@@ -328,7 +328,8 @@ class SheafBreachError(RuntimeError):
 
 
 class Trail:
-    """Append-only provenance for one formation. Derived from the stage and rebuildable."""
+    """Append-only provenance for one formation. Heads are derived from the stage and
+    rebuildable; history and blobs are kept, because the stage forgets rewritten specs."""
 
     def __init__(self, layers: Sequence[str]) -> None:
         """layers: identifiers in registration order; index 0 is the root layer."""
@@ -340,8 +341,9 @@ class Trail:
         """KeyError for an unknown layer."""
 
     def record(self, observations: Iterable[Observation]) -> int:
-        """Append each observation whose stack differs from the current head.
-        Return how many heads changed."""
+        """Append each observation whose full stack differs from the current head; the sheaf
+        check and history use the full stack. Separately, note the tick at which each
+        (path, attr)'s winning digest changed. Return how many heads changed."""
 
     def head(self, path: str, attr: str = "content") -> Observation | None: ...
 
@@ -351,8 +353,24 @@ class Trail:
     def last_written(self, layer_index: int, path: str, attr: str = "content") -> bytes | None:
         """Digest of the most recent opinion this layer held on (path, attr), or None."""
 
+    def winner_changed_tick(self, path: str, attr: str = "content") -> int:
+        """Tick at which the winning digest of (path, attr) last changed, -1 if never.
+        A shadowed write by a weaker layer changes the stack, not this."""
+
     def changed_since(self, tick: int) -> tuple[str, ...]:
-        """Paths whose head changed at a tick later than `tick`, sorted."""
+        """Paths whose winning digest changed at a tick later than `tick`, sorted.
+        Shadowed writes do not count, so peer-layer activity never reaches a view."""
+
+    def put_blob(self, digest: bytes, text: str) -> None:
+        """Keep the text for a digest. Content-addressed: one copy per distinct text."""
+
+    def blob(self, digest: bytes) -> str | None:
+        """The text for a digest observed in this formation, or None."""
+
+    def content_losses(self) -> int:
+        """Digests in any recorded content or note opinion whose text blob() cannot return.
+        This is the content-loss count of §8.8; it is 0 when every observation stored
+        its text."""
 
     def heads_digest(self) -> bytes:
         """Two-level sha256 over all current heads (§6.2). Equal stages give equal digests
@@ -360,19 +378,29 @@ class Trail:
 
 
 def observe_paths(stage: Usd.Stage, trail: Trail, paths: Sequence[str], tick: int,
-                  attr: str = "content") -> list[Observation]:
+                  attr: str = "content", unknown_layer: str = "raise") -> list[Observation]:
     """Read the attribute's PropertyStack once per path. Map each spec's layer to its trail
-    index and digest its default value with hashlib. A spec with no default value is not an
-    opinion. Called with attr="content" on artifact paths and attr="octavius:note" on agent
-    state prims."""
+    index, digest its default value with hashlib, and keep the text with trail.put_blob.
+    An attribute spec with no default value is not an opinion. Called with attr="content"
+    on artifact paths and attr="octavius:note" on agent state prims. A spec from a layer
+    the trail has not registered (the session layer, or a sublayer inserted after create)
+    is out of band: with unknown_layer="raise" it raises SheafBreachError naming the layer;
+    with "log" the layer is registered with add_layer, logged and observed."""
 
 
 def observe_links(stage: Usd.Stage, trail: Trail, paths: Sequence[str],
                   tick: int) -> list[Observation]:
     """For each path and each relation in Relation, read the PropertyStack of the
     relationship octavius:{relation}. One Observation per (path, relation), with attr
-    "octavius:{relation}". Each relationship spec becomes one Opinion: its layer's trail
-    index, the list-op digest of §6.2, and the number of list-op items as length."""
+    "octavius:{relation}". Each relationship spec becomes one Opinion, with or without a
+    default value: its layer's trail index, the list-op digest of §6.2, and the number of
+    list-op items as length. Unknown layers are handled as in observe_paths."""
+
+
+def observe_resolvins(stage: Usd.Stage, tick: int) -> Observation:
+    """One Observation for path "/octavius/resolvins", attr "children": a single Opinion
+    at layer index 0 whose digest is sha256 over the sorted child names joined by newlines
+    and whose length is the child count. Catches a resolvin emitted outside the tick."""
 ```
 
 ### 5.5 `src/memory/graph.py`
@@ -410,9 +438,13 @@ class SectionGraph:
 @dataclass(frozen=True, slots=True)
 class AgentViewSpec:
     agent_id: str
-    targets: tuple[int, ...]  # non-empty
+    targets: tuple[int, ...]  # non-empty, strictly ascending path ids (no repeats)
     read_scope: int           # GrammarRule.read_scope, >= 0
     budget_bytes: int         # > 0
+
+    def __post_init__(self) -> None:
+        """ValueError for empty or unsorted targets, a repeated target, a negative
+        read_scope or a non-positive budget. The native planner rejects the same inputs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -439,13 +471,15 @@ class Snapshot:
     texts: tuple[str, ...]                     # composed `content` per path id, "" if none
     digests: tuple[bytes, ...]                 # b"" where the text is empty
     links: tuple[tuple[int, int, str], ...]    # (from id, to id, relation), composed
-    changed_tick: tuple[int, ...]              # last tick each path's head changed, -1 if never
+    changed_tick: tuple[int, ...]              # tick each winning digest last changed, or -1
     observations: tuple[Observation, ...]
 
 
 def take_snapshot(stage: Usd.Stage, runtime: MemoryRuntime, tick: int) -> Snapshot:
     """One pass of USD reads per tick: composed value, PropertyStack and relationship
-    targets for every artifact path. Replaces the per-agent reads of filter_stage_for_agent."""
+    targets for every artifact path, the octavius:note stack of every agent's state prim,
+    and the resolvin names (§6.2). Replaces the per-agent reads of filter_stage_for_agent.
+    changed_tick comes from Trail.winner_changed_tick, never from the full stack."""
 
 
 def plan_inputs(snapshot: Snapshot, config: MemoryConfig) -> PlanInputs:
@@ -454,12 +488,17 @@ def plan_inputs(snapshot: Snapshot, config: MemoryConfig) -> PlanInputs:
 
 @dataclass(frozen=True, slots=True)
 class RenderedView:
-    stable: str      # items whose head did not change since the agent's last invocation
-    volatile: str    # items that changed, plus the status block
-    bytes_used: int  # equals plan.used_bytes; asserted
+    stable: str          # items whose winning digest did not change since last_seen_tick
+    volatile: str        # items whose winning digest changed; never the status block
+    bytes_used: int      # UTF-8 len(stable) + len(volatile); equals plan.used_bytes; asserted
+    view_digest: bytes   # canonical, independent of the stable/volatile split
+    empty_targets: tuple[str, ...]  # display paths of own targets with no composed text
 
 
-def render_view(plan: ViewPlan, snapshot: Snapshot, last_seen_tick: int) -> RenderedView: ...
+def render_view(plan: ViewPlan, snapshot: Snapshot, last_seen_tick: int) -> RenderedView:
+    """view_digest is sha256 over each planned item in path-id order: path id, level,
+    duplicate_of and the sha256 of the item's rendered text. It does not depend on
+    last_seen_tick, so a split that moves items between blocks leaves it unchanged."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,18 +508,25 @@ class AgentRequest:
     max_tokens: int                # MAX_TOKENS_PER_TICK
     system: tuple[str, ...]        # stable per rule: role, instructions, tool guidance
     stable_context: str            # cache-eligible block
-    volatile_context: str          # status and changed items; never a tick counter
+    volatile_context: str          # changed items, then the status block; no tick counter
+    status: str                    # the status block alone, as appended to volatile_context
+    view_digest: bytes             # RenderedView.view_digest
+    empty_targets: tuple[str, ...] # RenderedView.empty_targets
     tools: tuple[dict, ...]        # JSON tool definitions, fixed order
     thinking: str                  # MemoryConfig.thinking
     cache_breakpoints: bool        # MemoryConfig.prompt_cache
 
     def state_digest(self) -> bytes:
-        """sha256 over system, stable_context, volatile_context and tool names, each
-        length-prefixed. Input to the memo rule (§6.4)."""
+        """sha256 over system, tool names, view_digest and status, each length-prefixed.
+        It ignores how items split into stable and volatile. Input to the memo rule
+        (§6.4(c)) and to CallReceipt.request_digest."""
 
 
 def build_request(agent: AgentState, runtime: MemoryRuntime, view: RenderedView,
-                  local_gradient_ppm: int, global_gradient_ppm: int) -> AgentRequest: ...
+                  local_gradient_ppm: int, global_gradient_ppm: int) -> AgentRequest:
+    """Appends the status block (the agent's status, local and global gradient in parts
+    per million; no tick counter) after the volatile items. The rendered view never
+    contains it, so the planner's byte count stays exact."""
 ```
 
 ### 5.7 `src/memory/intents.py`
@@ -572,7 +618,8 @@ def count_down(agents: Sequence[AgentState], entered_this_tick: AbstractSet[str]
 def at_fixed_point(n_live: int, n_held: int, n_invoked: int,
                    heads_before: bytes, heads_after: bytes) -> bool:
     """True when no agent was invoked this tick, every live (non-concrescent) agent was
-    held, at least one was, and the heads digest did not change."""
+    held, at least one was, and the heads digest did not change. A halt-latched agent is
+    live and is never held, so it blocks the fixed point (§6.4(d))."""
 ```
 
 Concrescence calls `enter_concrescence(stage, agent_id, agent_layer)` unchanged, so the metadata and fossil record look as they do today. The reason (`satiated` or `lifetime`) is recorded only in `TickReceipt.concrescences`. Status classification reuses `classify_agent_status(gain, local_gradient, cadence)` from `src/agent/satiety.py` unchanged. The memory path passes `gain_this_tick` where the legacy path passes standing ownership. The ARCH §3.4 table is the same.
@@ -609,13 +656,13 @@ class MemoryRuntime:
         every artifact path, seal the first heads digest, and call
         src.immune.macrophage.reset_history(). Opens the planner with open_planner and,
         when config.receipts_path is set, the JsonlReceiptSink. ValueError for an agent with
-        no targets, and
-        for a file-backed root layer, because compose_stage reloads it from disk and
-        discards unsaved edits (A.6)."""
+        no targets, and for a file-backed root layer, because compose_stage reloads it from
+        disk and discards unsaved edits, sublayer paths included (A.6)."""
 
     def rebuild(self, stage: Usd.Stage) -> None:
-        """Re-derive the trail from the stage. Raise SheafBreachError if the rebuilt heads
-        digest differs from sealed_heads."""
+        """Re-derive the current heads from the stage. Raise SheafBreachError if the rebuilt
+        heads digest differs from sealed_heads. History and blobs are kept as they are; the
+        stage no longer holds the specs they came from."""
 ```
 
 ### 5.10 `src/tick/orchestrator.py` (two additions) and `src/tick/memory_tick.py`
@@ -644,7 +691,9 @@ async def run_memory_tick(
     immune_callable: ImmuneCallable | None = None,
 ) -> FormationState:
     """The ten ARCH §7.1 phases with the memory path's semantics (§6.1). A None callable uses
-    placeholder_request_callable."""
+    placeholder_request_callable. Before the first call of a formation, raises TypeError
+    if request_callable does not take exactly one positional parameter, so a legacy
+    (prompt, model, max_tokens) callable fails loudly instead of failing every agent."""
 ```
 
 `run_formation` needs no change. It already loops on `state.completed`.
@@ -683,8 +732,10 @@ async def anthropic_request_callable(request: AgentRequest) -> AgentReply:
 
 
 async def placeholder_request_callable(request: AgentRequest) -> AgentReply:
-    """Deterministic. On an agent's first invocation, one write_section per target with the
-    text "[placeholder {agent_id} {section}]". On every later invocation, nothing_to_add."""
+    """Deterministic and stateless. One write_section for each display path in
+    request.empty_targets, with the text "[placeholder {agent_id} {section}]". When
+    empty_targets is empty, one nothing_to_add with reason "complete". It keeps no state
+    between calls, so formations and tests cannot affect each other."""
 ```
 
 Forced tool choice is not used, because it returns an error on Opus 5.5 and Sonnet 5.5 (Appendix C). A reply with no valid tool call takes the `no_intent` path in §6.5.
@@ -697,9 +748,16 @@ MODEL_MAP: dict[str, str]  # updated ids, see Decision 4
 def resolve_model(model_shorthand: str) -> str:
     """Unchanged contract. Before MODEL_MAP, reads OCTAVIUS_MODEL_HAIKU,
     OCTAVIUS_MODEL_SONNET or OCTAVIUS_MODEL_OPUS for the matching shorthand."""
+
+
+def thinking_param() -> dict | None:
+    """Reads OCTAVIUS_THINKING. Unset or empty: None, and no field is sent. "disabled":
+    {"type": "disabled"}. Any other value: ValueError naming the variable."""
 ```
 
-`OCTAVIUS_THINKING` is read by the legacy callable. Unset or empty, the request is the one sent today. `disabled` adds `thinking={"type": "disabled"}`, the same setting the memory path sends, so E0 and E1 run under the same model settings (§8.7). Any other value raises ValueError naming the variable on the first call. Appendix C records that Haiku 5.5 accepts `disabled` only at `high` effort or below; the first M0 task is to confirm, against the official thinking documentation, that the default effort qualifies, and to record the answer in the M0 FORGE commit message before E0 runs.
+`anthropic_callable` and the E0 legacy arm (§8.7) both call `thinking_param()`. Unset or empty, the request is the one sent today. `disabled` adds `thinking={"type": "disabled"}`, the same setting the memory path sends, so E0 and E1 run under the same model settings. Any other value raises ValueError naming the variable on the first call.
+
+The existing `OCTAVIUS_MODEL_OVERRIDE` (`scripts/first_formation_live.py:81-103`) sets every rule to one shorthand. E0 and E1 use it, set to `haiku`, which the new map resolves to `claude-haiku-5-5`. The three `OCTAVIUS_MODEL_*` variables do a different job: each points one tier at any model id without a code change, which E2 and later model swaps use. Appendix C records that Haiku 5.5 accepts `disabled` only at `high` effort or below; the first M0 task is to confirm, against the official thinking documentation, that the default effort qualifies, and to record the answer in the M0 FORGE commit message before E0 runs.
 
 ### 5.13 `src/memory/_native.py` and `src/memory/kernel.py` (M2)
 
@@ -815,22 +873,22 @@ The heads digest, gain, intents and rendering stay in Python. `hashlib` is alrea
 ### 6.1 Data Flow, Phase by Phase (memory path)
 
 1. **COMPOSE.** `compose_stage(stage)`, unchanged. Anonymous stages are not reloaded, so anonymous layer edits are retained.
-2. **MEASURE.** `take_snapshot` reads every artifact path once. `trail.record` appends changed heads. If any head now differs from the head sealed at the last ADVANCE, the stage changed outside the tick: `SheafBreachError` is raised, or logged when `sheaf_check = "log"`. The global gradient and the absorbing-state check are unchanged, and the absorbing state still completes the formation here, as it does today.
-3. **DISTRIBUTE.** For each ACTIVE agent that the halt latch has not latched (as on the legacy path): if `config.enforce_max_ticks` is set and the agent has been invoked `rule.max_ticks` times, it concresces with reason `lifetime` and is skipped. Otherwise compute its local gradient and collect one `AgentViewSpec`. The planner runs once for all agents. Each plan is rendered and turned into an `AgentRequest`. If `config.memo_hold` is set and `should_hold` is true, the agent is held: no call is made, the outcome is `memo_held`, and the agent becomes REFRACTORY with counter `MEMO_HOLD_TICKS` (§6.4(c)).
-4. **INVOKE and 5. COLLECT.** `asyncio.gather` over the request callable, each wrapped in `asyncio.wait_for(…, AGENT_TIMEOUT_SECONDS)`. No USD access happens in this phase (D1). A timeout or an exception returns None (D3).
+2. **MEASURE.** `take_snapshot` reads every artifact path once, plus each agent's note and the resolvin names (§6.2). `trail.record` appends changed heads. If any head now differs from the head sealed at the last ADVANCE, the stage changed outside the tick: `SheafBreachError` is raised, or logged when `sheaf_check = "log"`. The global gradient and the absorbing-state check are unchanged, and the absorbing state still completes the formation here, as it does today.
+3. **DISTRIBUTE.** A halt-latched agent is skipped, as on the legacy path: it is not invoked, not held and keeps its status, and the receipt lists it in `latched`. For each other ACTIVE agent: if `config.enforce_max_ticks` is set and the agent has been invoked `rule.max_ticks` times, it concresces with reason `lifetime` and is skipped. Otherwise compute its local gradient and collect one `AgentViewSpec`. The planner runs once for all agents. Each plan is rendered and turned into an `AgentRequest`. If `config.memo_hold` is set and `should_hold` is true, the agent is held: no call is made, the outcome is `memo_held`, and the agent becomes REFRACTORY with counter `MEMO_HOLD_TICKS` (§6.4(c)).
+4. **INVOKE and 5. COLLECT.** `asyncio.gather` over the request callable, each wrapped in `asyncio.wait_for(…, config.call_timeout_s)`, which defaults to `AGENT_TIMEOUT_SECONDS` (30 s). No USD access happens in this phase (D1). A timeout or an exception returns None (D3).
 6. **AUTHOR.** In fixed agent order: `parse_reply`, then `apply_intents` on the orchestrator thread inside one `Sdf.ChangeBlock`. `record_write(agent_id, path)` is called for every applied write, on every target. Rejections go to the receipt.
 7. **EVALUATE.** `compose_stage`, then observe the written paths. For each agent invoked this tick that returned a reply: compute `gain_this_tick`, then `update_cadence(cadence, gain_t, local_gradient, rate)` and `classify_agent_status(gain_t, local_gradient, cadence)`. FRUSTRATED leads to `enter_refractory(rule.refractory_ticks)` (D4). SATIATED leads to `enter_concrescence`. Resolvins are emitted here with `emit_resolvin(stage, agent_id, tick, gain_t, rate)`, because gain is only known after the post-author compose. ARCH §7.1 lists resolvin writes under AUTHOR; emitting them in EVALUATE keeps them inside the same tick, so the sheaf holds. Last, `count_down` runs: every REFRACTORY agent that did not enter refractory through D3 or D4 in this tick counts down by one with `tick_refractory`, and returns to ACTIVE at zero. A timed-out agent therefore misses exactly one tick and a frustrated one misses `rule.refractory_ticks` ticks, as D3 and D4 say. A held agent returns to ACTIVE in the same tick, so its hold is checked again at the next DISTRIBUTE. Agents are not re-classified while refractory, which keeps the intent of commit `e4fa2e0` (F14).
 8. **IMMUNE.** `immune_callable(stage, agents)`, unchanged signature.
 9. **QUORUM.** `check_quorum(count_resolvins(stage), n_active, alpha)`. The memory path counts resolvin prims, so the counter and the namespace agree (F7).
-10. **ADVANCE.** Increment the tick. Re-observe every artifact path, which catches any write made in IMMUNE or QUORUM, and seal the heads digest. Write the `TickReceipt`. Completion is checked in this order: all agents concrescent (`all_concrescent`), then the fixed point (`fixed_point`, §6.4(d)). The absorbing state is checked at MEASURE, as on the legacy path.
+10. **ADVANCE.** Increment the tick. Re-observe everything the trail covers (§6.2), which catches any write made in IMMUNE or QUORUM, and seal the heads digest. Write the `TickReceipt`. Completion is checked in this order: all agents concrescent (`all_concrescent`), then the fixed point (`fixed_point`, §6.4(d)). The absorbing state is checked at MEASURE, as on the legacy path. A halt-latched agent is neither concrescent nor held, so while one stays latched no completion route fires and the formation ends at `run_formation`'s `max_ticks` (50 by default), as it does on the legacy path.
 
 ### 6.2 Digest and Integer Discipline
 
-- **What the trail covers.** The `content` attribute and the `octavius:*` relationships of every prim under `/octavius/artifact`, and the `octavius:note` attribute of every agent's state prim. Resolvins, agent metadata, the fossil record and the immune log are written by the tick itself through the stage API and are not part of the heads digest, so the sheaf check does not cover them.
+- **What the trail covers.** The `content` attribute and the `octavius:*` relationships of every prim under `/octavius/artifact`, the `octavius:note` attribute of every agent's state prim, and the set of resolvin prim names under `/octavius/resolvins` (`observe_resolvins`), so a resolvin emitted outside the tick is caught at the next MEASURE. Resolvin attribute values, agent metadata, the fossil record and the immune log are written by the tick itself through the stage API and are not part of the heads digest.
 - **Value digest.** `sha256(value.encode("utf-8"))`. A string that cannot be encoded (a lone surrogate) is rejected at parse time with `invalid_text` and never reaches USD.
 - **Relationship digest.** For each relationship opinion, `sha256` over the spec's list-op items in the order explicit, prepended, appended, deleted, each item written as its op name, a tab, the target path and a newline. The opinion's `length` is the number of items.
-- **Heads digest, level one.** Records are sorted by `(path, attr)` as UTF-8 bytes. Each record is `path + b"\x00" + attr + b"\x00"`, then for each opinion strongest first: `layer_index` as 4-byte big-endian, the 32-byte digest, and `length` as 8-byte big-endian. Records are grouped by the first path component under `/octavius/artifact`, and each group is hashed.
-- **Heads digest, level two.** `sha256(b"octavius-heads-v1" + concatenation of (section name + b"\x00" + group digest) in section-name order)`. The two levels let a breach report name the section that changed.
+- **Heads digest, level one.** Records are sorted by `(path, attr)` as UTF-8 bytes. Each record is `path + b"\x00" + attr + b"\x00"`, then for each opinion strongest first: `layer_index` as 4-byte big-endian, the 32-byte digest, and `length` as 8-byte big-endian. Records are grouped by the first path component under `/octavius/artifact`. The artifact root's own records go in group `/`, agent notes in group `~agents` and the resolvin record in group `~resolvins`; neither `/` nor `~` can appear in a USD prim name, so these never collide with a section. Each group is hashed.
+- **Heads digest, level two.** `sha256(b"octavius-heads-v1" + concatenation of (group name + b"\x00" + group digest) in group-name order as UTF-8 bytes)`. The two levels let a breach report name the section that changed.
 - **Numbers across seams.** Gradients cross as parts per million. Costs and budgets are byte counts. No float crosses the native seam.
 
 ### 6.3 View Planning (the oracle, and the specification the Rust copy must match)
@@ -853,14 +911,51 @@ DUPLICATE  [{display path}] identical to [{earlier display path}]\n
 1. Compute the distance of every path id from the agent's targets, as defined above.
 2. Add every target, in ascending path id, whatever the budget. A target whose `digest_id` is not -1 and matches an earlier item in the plan is added as DUPLICATE of that item; every other target is added at FULL. These are the agent's own memory and are never cut. If their total exceeds the budget, set `over_budget`.
 3. Order all other path ids by `(distance, path_id)`.
-4. For each candidate: if its `digest_id` is not -1 and matches an earlier item in the plan, try DUPLICATE of the first such item, then HEADLINE. Otherwise the desired level is FULL at `distance <= full_distance`, EXCERPT at `distance <= read_scope`, and HEADLINE beyond, and the planner tries the desired level, then each lower level down to HEADLINE. The first level whose cost fits the remaining budget is taken. If none fits, the candidate counts in `omitted`.
+4. For each candidate: if its `digest_id` is not -1 and matches an earlier item in the plan that shows its text (FULL or EXCERPT), try DUPLICATE of the first such item, then HEADLINE. Otherwise the desired level is FULL at `distance <= full_distance`, else EXCERPT at `distance <= read_scope`, else HEADLINE. FULL is tested first, so when `read_scope` is below `full_distance`, a prim at distance `full_distance` still renders FULL. The planner tries the desired level, then each lower level down to HEADLINE. The first level whose cost fits the remaining budget is taken. If none fits, the candidate counts in `omitted`.
 5. Return the items in plan order with `used_bytes`.
+
+The pseudocode below is normative. Where it and the prose differ, the pseudocode wins, and the Rust copy follows it line for line.
+
+```
+plan(spec, graph, inputs):
+    dist  = graph.distances(spec.targets)            # targets: strictly ascending, no repeats
+    items = []; used = 0; shown = {}                  # shown: digest_id -> first path id with text
+    for t in spec.targets:
+        d = digest_ids[t]
+        if d >= 0 and d in shown:
+            q = shown[d]; c = dup_fixed + path_bytes[t] + path_bytes[q]
+            items.append(ViewItem(t, DUPLICATE, 0, c, q))
+        else:
+            c = cost[t][FULL]; items.append(ViewItem(t, FULL, 0, c, -1))
+            if d >= 0: shown[d] = t
+        used = used + c                               # targets are never cut
+    over_budget = used > spec.budget_bytes
+    omitted = 0
+    for p in sorted(non-target ids, key=(dist[p], p)):
+        d = digest_ids[p]
+        if d >= 0 and d in shown:
+            q = shown[d]
+            tries = [(DUPLICATE, dup_fixed + path_bytes[p] + path_bytes[q], q),
+                     (HEADLINE, cost[p][HEADLINE], -1)]
+        else:
+            start = FULL if dist[p] <= full_distance
+                    else EXCERPT if dist[p] <= spec.read_scope else HEADLINE
+            tries = [(lvl, cost[p][lvl], -1) for lvl in (FULL, EXCERPT, HEADLINE) if lvl >= start]
+        for (lvl, c, q) in tries:
+            if fits(used, c, spec.budget_bytes):      # used + c <= budget; an overflow never fits
+                items.append(ViewItem(p, lvl, dist[p], c, q)); used = used + c
+                if lvl in (FULL, EXCERPT) and d >= 0 and d not in shown: shown[d] = p
+                break
+        else:
+            omitted = omitted + 1
+    return ViewPlan(spec.agent_id, items, spec.budget_bytes, used, omitted, over_budget)
+```
 
 **Costs.** `cost[p]` holds the exact rendered bytes of FULL, EXCERPT and HEADLINE for path `p`. A DUPLICATE of `q` costs `dup_fixed + path_bytes[p] + path_bytes[q]`, where `dup_fixed` is the byte length of the fixed text `[] identical to []\n`. All arithmetic is on unsigned 64-bit integers, and "fits" means `used + cost <= budget`.
 
-**Rendering order.** The renderer groups items into stable (head unchanged since the agent's last invocation) and volatile (changed), then sorts each group by path id. Reordering does not change the byte total. Stable-first order is what makes the prefix cacheable in M3.
+**Rendering order.** The renderer groups items into stable (winning digest unchanged since the agent's last invocation) and volatile (changed), then sorts each group by path id. Reordering does not change the byte total. Stable-first order is what makes the prefix cacheable in M3.
 
-**What changes for the patent grammar at V1.** Each rule's agents target every leaf of their own section, so each agent sees its own section in full. The leaves of the other two sections sit two parent levels away, inside `read_scope` 2 (prior art, specification) and 3 (claims), so they render as 600-byte excerpts. Today the agent sees only `0 descendant prims, 1 authored attrs` for them (F5). Each blob appears once in a view, not once per target (F4).
+**What changes for the patent grammar at V1.** Each rule's agents target every leaf of their own section, so each agent sees its own section in full. The leaves of the other two sections sit two parent levels away, inside `read_scope` 2 (prior art, specification) and 3 (claims), so they render as 600-byte excerpts. Today the agent sees only `0 descendant prims, 1 authored attrs` for them (F5). Each blob appears once in a view, not once per target (F4). Every rule's `read_scope` is at least `full_distance`, so the FULL-first precedence above changes nothing at V1.
 
 ### 6.4 Cadence Rulings (Decision 1)
 
@@ -868,15 +963,15 @@ DUPLICATE  [{display path}] identical to [{earlier display path}]\n
 
 **(b) An explicit way to say "done".** The `nothing_to_add` tool replaces the `[SECTION COMPLETE]` sentinel. In the memory path the sentinel, sent as the whole content of a write, is treated as `nothing_to_add` and never authored (F3).
 
-**(c) Memo hold, inside refractory.** D4 retries a frustrated agent because, in its own words, "on wake, mean field will have changed". When an agent wakes, its last completed invocation produced no gain, and its new request digest equals that invocation's, the mean field did not change and the call would repeat itself. The agent is held instead: it makes no call, is REFRACTORY for this tick with counter 1, and is checked again at the next DISTRIBUTE. No status is added. A timeout or an error never leads to a hold, so transient failures are always retried.
+**(c) Memo hold, inside refractory.** D4 retries a frustrated agent because, in its own words, "on wake, mean field will have changed". When an agent wakes, its last completed invocation produced no gain, and its new request digest equals that invocation's, the mean field did not change and the call would repeat itself. The agent is held instead: it makes no call, is REFRACTORY for this tick with counter `MEMO_HOLD_TICKS` (1), and is checked again at the next DISTRIBUTE. No status is added. The digest compared is `AgentRequest.state_digest`, which covers what the agent would see (each item's level and text digest, in path-id order) and its status block, but not how the items split into stable and volatile. So a wake after a call that itself saw changed items is held when nothing has changed since that call. A timeout or an error never leads to a hold, so transient failures are always retried.
 
-**(d) Fixed point and lifetime.** A tick in which no agent is invoked, every agent that is not concrescent is held, and the heads digest is unchanged completes the formation with `completion = "fixed_point"`, and the residual gradient is reported. An agent still counting down blocks the fixed point until it wakes and is either held or invoked. With `config.enforce_max_ticks` (the default), `rule.max_ticks` becomes each agent's lifetime cap: an agent invoked `max_ticks` times concresces with reason `lifetime`.
+**(d) Fixed point and lifetime.** A tick in which no agent is invoked, every agent that is not concrescent is held, and the heads digest is unchanged completes the formation with `completion = "fixed_point"`, and the residual gradient is reported. An agent still counting down blocks the fixed point until it wakes and is either held or invoked. With `config.enforce_max_ticks` (the default), `rule.max_ticks` becomes each agent's lifetime cap: an agent invoked `max_ticks` times concresces with reason `lifetime`. A halt-latched agent is live and is never invoked or held, so, as approved, it blocks the fixed point and `all_concrescent`, just as it blocks the absorbing state on the legacy path. Whether a latched agent should stop counting as live is open question Q1 (§10).
 
 **(e) Refractory ends.** The memory path counts refractory down for agents it did not invoke and wakes them at zero (§6.1, step 7). Without this, D4's retry never happens (F14), and a single timeout keeps a formation from completing.
 
 **Submission versus satiety is unchanged.** Zero gain with a positive local gradient is FRUSTRATED, which leads to refractory and retry. Zero gain with a zero local gradient is SATIATED.
 
-**Walkthrough with the placeholder callable.** Tick 0 makes six calls. The three winners gain and stay ACTIVE. The three shadowed siblings have zero gain and zero local gradient, so they concresce, as they do today. Tick 1 makes three calls, and each reply is `nothing_to_add`. Zero gain and zero local gradient make all three SATIATED, so all six agents are concrescent and the formation completes at `tick_count = 2` after 9 calls. The legacy path makes 78 calls over 25 ticks and does not complete.
+**Walkthrough with the placeholder callable.** The placeholder writes each of the agent's own targets that is still empty and otherwise calls `nothing_to_add` (§5.11). Tick 0 makes six calls; every target is empty, so each agent writes all of its targets. The three winners gain and stay ACTIVE. The three shadowed siblings have zero gain and zero local gradient, so they concresce, as they do today. Tick 1 makes three calls. Each winner's targets now hold its text, so each reply is `nothing_to_add`. Zero gain and zero local gradient make all three SATIATED, so all six agents are concrescent and the formation completes at `tick_count = 2` after 9 calls. The legacy path makes 78 calls over 25 ticks and does not complete.
 
 **With a live model** the count depends on when each agent calls `nothing_to_add`. The worst case is bounded by `max_ticks`: 15 for prior art and 20 for claims and specification, against the script's cap of 25. M1 measures the real number (§8.7).
 
@@ -895,7 +990,7 @@ DUPLICATE  [{display path}] identical to [{earlier display path}]\n
 
 **A truncated reply.** When `stop_reason` is `max_tokens`, complete tool calls are applied and the partial one is dropped. The receipt marks `truncated`. There is no retry inside the tick, because the CFL cap is physics.
 
-**The read round (M3, opt-in).** It is enabled when `config.read_round` is true and the rule's `tool_budget` contains `"memory_read"`. The tools are `read_section(path)`, `what_changed(since_tick)` and `section_history(path)`. They are served from the tick's `Snapshot`, so they see composed state only. `section_history` returns tick, winning rule name, digest prefix and length for each historical head, and full text only for the agent's own opinions, so a peer's shadowed content never reaches another agent. There is at most one read round per agent per tick. Output tokens across both rounds share `MAX_TOKENS_PER_TICK`, and one timeout covers both. Prefetch stays the default, because at V1 scale the view already holds what these tools would fetch.
+**The read round (M3, opt-in).** It is enabled when `config.read_round` is true and the rule's `tool_budget` contains `"memory_read"`. The tools are `read_section(path)`, `what_changed(since_tick)` and `section_history(path)`. They are served from the tick's `Snapshot`, so they see composed state only. `section_history` returns, for each change of the composed value, the tick, a digest prefix and the length, and full text, from the trail's blob store, only for opinions the agent itself authored. Neither a peer's text nor a peer's identity reaches another agent, because both would come from peer layers, not composed state (rule 3). There is at most one read round per agent per tick. Output tokens across both rounds share `MAX_TOKENS_PER_TICK`, and one timeout covers both. Prefetch stays the default, because at V1 scale the view already holds what these tools would fetch.
 
 ### 6.6 The Native Seam (Decision 2)
 
@@ -904,7 +999,7 @@ DUPLICATE  [{display path}] identical to [{earlier display path}]\n
 - **Fallback.** In AUTO, a native error makes the oracle answer that call, demotes the planner to Python for the rest of the formation, and counts the fallback. In REQUIRE the same error raises `NativeSeamError` in DISTRIBUTE, before any USD write.
 - **Where the wheel lives.** It is installed into the Octavius `.venv` only, never into Houdini's Python. SYNAPSE's worker runs `python -I`, imports only `src.stage`, and never loads the wheel.
 - **Tools.** `maturin` (>=1.7,<2) is a build-time tool installed into `.venv` for M2 only. It is not a runtime dependency, and `pyproject.toml`'s `dependencies` do not change. The pyo3 version matches the sibling crate's, which builds on this machine. `Cargo.lock` is committed.
-- **Build.** `cd rust/octavius_native && cargo test --release && maturin build --release -o dist`, then `.venv\Scripts\python -m pip install --force-reinstall dist\octavius_native-0.1.0-cp312-abi3-win_amd64.whl`. The root `.gitignore` already ignores `dist/`; the crate's own `.gitignore` adds `target/`.
+- **Build.** Every path is relative to the repository root, and every command runs there: `cargo test --release --manifest-path rust/octavius_native/Cargo.toml`, then `.venv\Scripts\maturin build --release -m rust/octavius_native/Cargo.toml -o dist`, then `.venv\Scripts\python -m pip install --force-reinstall dist\octavius_native-0.1.0-cp312-abi3-win_amd64.whl`. The root `.gitignore` already ignores `dist/`; the crate's own `.gitignore` adds `target/`.
 - **Verification.** Verify by commit and by the extension file's sha256 from `native_status()`, never by the version string.
 
 ### 6.7 Dependencies
@@ -965,6 +1060,12 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 27. **Resume after a crash (M4).** A partial last manifest line is ignored, and the formation resumes from the last complete tick.
 28. **Timeouts in a row.** Each timeout starts a new one-tick refractory. A timed-out call counts as an invocation toward `rule.max_ticks`, so an agent that always times out concresces with reason `lifetime`.
 29. **A hold while another agent counts down.** No fixed point is declared until the counting agent wakes and is either held or invoked.
+30. **A halt-latched agent.** It is skipped at DISTRIBUTE and listed in the receipt's `latched`. The other agents proceed. While it stays latched, no completion route fires and the formation ends at `run_formation`'s `max_ticks`, as on the legacy path (Q1 in §10 asks whether to change this). Cleared, it is invoked at the next DISTRIBUTE if ACTIVE.
+31. **A spec from an unregistered layer.** The session layer, or a sublayer inserted after `create`, is out of band: `SheafBreachError` under `sheaf_check = "raise"`; under `"log"` the layer is registered, logged and observed.
+32. **A legacy callable passed to a memory formation.** `run_memory_tick` raises TypeError before the first call, instead of turning every call into an error that counts toward the lifetime cap.
+33. **A repeated or unsorted target.** `AgentViewSpec` raises ValueError, and the native planner rejects the same input.
+34. **`read_scope` below `full_distance`.** FULL is tested first, so a prim at distance `full_distance` renders FULL. No V1 rule has this shape (Q2 in §10).
+35. **A shadowed write by a weaker layer.** The trail records the new stack, so the sheaf check and history see it, but the winning digest is unchanged, so `changed_tick`, other agents' views and their state digests do not move.
 
 ---
 
@@ -974,40 +1075,44 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 
 - **Legacy suite.** All 138 existing tests pass with no change to any of them.
 - **Legacy prompt snapshot.** `build_agent_prompt` output for a fixed agent and stage matches a stored golden string byte for byte.
-- **SYNAPSE envelope.** A subprocess runs `python -I -B -c "import sys; sys.path.insert(0, root); import src.stage; print(sorted(sys.modules))"`. The module set equals the baseline captured before M0, and contains no `pydantic`, `anthropic`, `src.memory` or `octavius_native`. Median start-up over 5 runs stays within 110% of the baseline (192 ms on this machine).
-- **Frozen files.** `git diff --stat 2f75e8e -- src/stage` is empty.
+- **SYNAPSE envelope.** A subprocess runs `python -I -B -c "import sys; sys.path.insert(0, root); import src.stage; print(sorted(sys.modules))"`. The module set equals the baseline captured before M0, and contains no `pydantic`, `anthropic`, `src.memory` or `octavius_native`. Module-set equality is the per-commit invariant. Start-up time is a benchmark, not an invariant: `scripts/bench_substrate.py --startup` records the median of 5 runs at each milestone and fails only above 1,000 ms, a quarter of SYNAPSE's 4.0 s budget. CRUCIBLE's repeat of this command gave batch medians from 169 to 361 ms on this shared machine (A.8), so a ratio gate would fail on noise.
+- **Frozen files.** `git diff --stat 2f75e8e -- src/stage src/__init__.py` is empty.
 
 ### 8.2 Physics Tests (C7: verify the physics, not only the code)
 
 1. **Attractor basin.** The placeholder memory formation completes at `tick_count = 2` with 9 calls, every agent concrescent, and `completion = "all_concrescent"`.
 2. **Submission versus satiety.** A shadowed agent whose target is still unpopulated at the stronger layer is FRUSTRATED and refractory, not concrescent. A shadowed agent whose target is populated is SATIATED.
 3. **Steric hindrance.** Two agents write different text to one target in the same tick. Only the stronger sublayer gains, and the weaker one's text is in its own layer and absent from the composed value.
-4. **Sheaf integrity.** An `Sdf` edit to an agent layer between ticks raises `SheafBreachError` at the next MEASURE. The same edit made through `apply_intents` inside AUTHOR does not.
+4. **Sheaf integrity.** An `Sdf` edit to an agent layer between ticks raises `SheafBreachError` at the next MEASURE, and so does an `emit_resolvin` call between ticks. The same edit made through `apply_intents` inside AUTHOR does not.
 5. **Weismann barrier.** A write aimed at `/octavius/grammar/...` or `/octavius/intent/...` is rejected and no spec appears in any layer. `WritablePath.check` raises `WeismannViolationError`.
 6. **D1.** `apply_intents` called from a `threading.Thread` raises `ThreadAffinityError`, and the layer is unchanged.
-7. **D3.** A callable that sleeps past the timeout sends the agent to refractory. It is not invoked on the next tick and is invoked on the tick after, with an unchanged digest.
-8. **D4 and memo hold.** A frustrated agent with `refractory_ticks = 2` is not invoked for two ticks. On the third it is held if its digest is unchanged and invoked if the digest changed.
+7. **D3.** With `call_timeout_s = 0.05`, a callable that sleeps past it sends the agent to refractory. It is not invoked on the next tick and is invoked on the tick after, with an unchanged digest.
+8. **D4 and memo hold.** A frustrated agent with `refractory_ticks = 2` is not invoked for two ticks. On the third it is held when nothing it would see and nothing in its status block has changed since the call that frustrated it, even though that call itself saw changed items; it is invoked when anything changed. One frustration sets up each branch.
 9. **Fixed point.** A formation whose live agents are all held in one tick, with an unchanged heads digest, completes with `completion = "fixed_point"` and reports the residual gradient. With one agent still counting down, it does not complete until that agent wakes.
 10. **Lifetime cap.** An agent that writes new text on every call concresces after exactly `rule.max_ticks` invocations.
 11. **Refractory ends.** The scenario of A.9 (one agent fails on tick 0) run on the memory path invokes that agent again on tick 2, and the formation completes.
+12. **Halt latch.** A latched agent is never invoked or held, the other agents proceed, and the formation does not complete while it stays latched. Cleared, the agent is invoked at the next DISTRIBUTE.
+13. **Placeholder isolation.** Two placeholder formations run back to back in one process, in either order, and both complete at `tick_count = 2` with 9 calls.
 
 ### 8.3 Memory Tests
 
 - **No loss.** After a `nothing_to_add` reply, and after a whole-content sentinel, the previous content is still the composed value.
 - **No repetition.** Three targets receive three different contents, and no rendered view contains the same blob twice.
-- **History.** `trail.history` holds every distinct stack observed, in order.
-- **Rebuild.** `rebuild()` on an unchanged stage gives the sealed heads digest.
+- **History.** `trail.history` holds every distinct stack observed, in order, `trail.blob` returns the text of every digest in it, and `trail.content_losses()` is 0 after a formation in which every section was rewritten at least twice.
+- **Rebuild.** `rebuild()` on an unchanged stage gives the sealed heads digest. It restores heads only; history and blobs are unchanged.
+- **Shadowed writes stay out of views.** A weaker layer's write to a prim another agent owns changes the trail's stack, not `changed_tick`, not the other agents' rendered views and not their state digests.
 - **Reproducibility.** Two runs with the same scripted callable produce identical heads digests at every tick.
 - **Resolvins agree.** After a memory formation, `count_resolvins(stage)` equals the number of agent-ticks with positive gain.
 
 ### 8.4 Planner Tests
 
-- **Exact cost.** For every agent in seeded stages, the rendered view's UTF-8 length equals `plan.used_bytes`.
+- **Exact cost.** For every agent in seeded stages, the UTF-8 length of `stable` plus `volatile` equals `plan.used_bytes`. The status block is added later by `build_request` and is not counted.
 - **Budget.** `used_bytes` never exceeds the budget unless `over_budget` is set, and then only by the targets.
 - **Determinism.** The same inputs give equal plans, item for item.
-- **Duplicates.** Equal digests render as DUPLICATE after the first occurrence.
-- **Distance.** On the patent skeleton, sibling leaves are at distance 1 and other sections' leaves at distance 2. On seeded trees, the one-pass distance equals a brute-force minimum over targets of the climb to the lowest common ancestor.
-- **Read scope.** With `read_scope = 1`, other sections' leaves render HEADLINE; with `read_scope = 2`, they render EXCERPT.
+- **Duplicates.** Equal digests render as DUPLICATE after the first occurrence that shows text (FULL or EXCERPT), own targets included. Empty and container paths never become DUPLICATE.
+- **Distance.** On a seeded tree where an agent targets one leaf of a section, its sibling leaves are at distance 1 and leaves of other top-level sections at distance 2. On the patent skeleton, where each rule targets every leaf of its section, the other sections' leaves are at distance 2. On seeded trees, the one-pass distance equals a brute-force minimum over targets of the climb to the lowest common ancestor.
+- **Read scope.** With `read_scope = 1`, other sections' leaves render HEADLINE; with `read_scope = 2`, they render EXCERPT. With `read_scope = 0` and `full_distance = 1`, a prim at distance 1 renders FULL, because FULL is tested first.
+- **Spec validation.** A repeated or unsorted target raises ValueError, in both planners.
 - **Links.** A `depends_on` link brings a distant section to distance 1, so it renders FULL. Its own siblings keep their tree distance.
 - **Empty and container paths.** Their HEADLINE forms render as specified.
 
@@ -1016,6 +1121,7 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 - **Every rejection reason** in `REJECTION_REASONS`, each with a minimal reply.
 - **Schema shapes.** Each definition is valid JSON Schema with `additionalProperties: false`, and the `section` enum equals the agent's targets.
 - **Text fallback.** One target applies it; several targets give `no_intent`.
+- **Wrong callable.** A legacy three-argument callable passed to a memory formation raises TypeError before any call.
 - **Truncation.** A scripted reply with `stop_reason = "max_tokens"` and a malformed last call applies the complete calls only.
 - **List-op composition.** Two agents link the same `from` prim; the composed relationship holds both targets. This test runs first in M1, because it fixes how links compose under pxr 26.03.
 
@@ -1033,13 +1139,15 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 
 | Run | Path | Model setting | Cap | Purpose |
 |---|---|---|---|---|
-| E0 | Legacy, exactly as it stands | All three shorthands on one model, thinking off on both paths (Decision 4) | $1.00 | Baseline: ticks, calls, tokens, wall time, spend |
+| E0 | Legacy, exactly as it stands | `OCTAVIUS_MODEL_OVERRIDE=haiku` (every rule on Haiku 5.5) and `OCTAVIUS_THINKING=disabled` (Decision 4) | $1.00 | Baseline: ticks, calls, tokens, wall time, spend |
 | E1a, E1b | Memory | Same as E0 | $1.00 each | Two runs to see run-to-run spread |
 | E2 (optional) | Memory | Shorthands as the grammar names them | $1.50 | Quality on the intended tiers |
 
+**The legacy arm.** `scripts/eval_formation.py --path legacy` reproduces `scripts/first_formation_live.py`'s loop as it stands, including its `emit_resolvin` and `record_write` of `target_paths[0]` after each `run_tick` (lines 160-170), so E0 measures the system as built (Decision 7). Its one callable, `make_legacy_arm_callable(calls)`, sends the request that `tracked_callable` sends today (lines 55-73) plus `thinking_param()`, and appends one `CallReceipt` per call with latency, usage and stop reason. Both arms apply `OCTAVIUS_MODEL_OVERRIDE` after loading the grammar, as the live script does.
+
 **What is measured.** From the receipts: ticks, calls, input, output and cached tokens, wall time per tick and per formation, spend, completion reason, rejections and truncation rate.
 
-**Quality.** Structural checks: every targeted section populated, no sentinel string in the artifact, no section identical to another, zero content-loss events in the trail. Then a side-by-side read of the E0 and E1 artifacts by Joe at the M1 gate.
+**Quality.** Structural checks: every targeted section populated, no sentinel string in the artifact, no section identical to another, and `trail.content_losses()` equal to 0. Then a side-by-side read of the E0 and E1 artifacts by Joe at the M1 gate.
 
 **Scale bench.** `scripts/bench_substrate.py --agents 200 --prims 2000`, legacy against the memory path with the oracle planner, and in M2 with the native planner. It reports non-LLM ms per tick and prompt bytes per agent.
 
@@ -1048,11 +1156,11 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 | Criterion | Target | Milestone |
 |---|---|---|
 | Legacy suite | 138 pass, no test changed | Every milestone |
-| SYNAPSE envelope | Module set unchanged; start-up within 110% of baseline | Every milestone |
+| SYNAPSE envelope | Module set unchanged (every commit); start-up median under 1,000 ms (benchmark) | Every milestone |
 | Placeholder memory formation | Completes at `tick_count = 2` with 9 calls | M1 |
-| Live calls, E1 against E0 | At most 40% of E0 | M1 |
-| Live wall time, E1 against E0 | At most 50% of E0 | M1 |
-| Content-loss events | 0 | M1 |
+| Live calls, E1 against E0 | At most 40% of E0, in both E1a and E1b | M1 |
+| Live wall time, E1 against E0 | At most 50% of E0, in both E1a and E1b | M1 |
+| Content-loss events (`trail.content_losses()`) | 0 | M1 |
 | Repeated blobs in any rendered view | 0 | M1 |
 | Non-LLM time per tick at 200 / 2,000, oracle planner | At most 2,000 ms (8,412 ms today) | M1 |
 | View bytes per agent at 200 / 2,000 | At most 24,000 unless own targets alone exceed it (about 213,000 chars today) | M1 |
@@ -1070,7 +1178,7 @@ Each milestone runs the module cycle from `CLAUDE.md`. FORGE implements this doc
 
 | Milestone | Scope | Exit | Tag |
 |---|---|---|---|
-| **M0 Instrument** | `receipts.py`, model map overrides, `scripts/bench_substrate.py`, `scripts/eval_formation.py`, envelope baseline capture | Bench reproduces Appendix A.2 within ±20%; E0 recorded | None |
+| **M0 Instrument** | `src/memory/__init__.py` (empty), `receipts.py`, model map overrides, `scripts/bench_substrate.py`, `scripts/eval_formation.py`, envelope baseline capture | Bench reproduces Appendix A.2 within ±20%; E0 recorded | None |
 | **M1 Memory path, Python** | `types`, `config`, `trail`, `graph`, `views`, `intents`, `cadence`, `runtime`, `memory_tick`, `request_callable`, orchestrator dispatch | Every M1 row of §8.8 | `v0.10.0` |
 | **M2 Native planner** | `_native`, `kernel`, `rust/octavius_native/`, conformance and qualification tests | The gate in §6.6, merged or recorded | `v0.11.0` if merged |
 | **M3 Caching and read round** | Cache breakpoints, `read_tools.py` | Returns to Joe as an addendum gate first | Decided at that gate |
@@ -1089,6 +1197,29 @@ Each milestone runs the module cycle from `CLAUDE.md`. FORGE implements this doc
 Each decision has a recommended option. A recommendation is not a choice; nothing proceeds until Joe answers.
 
 **Gate answer, 2026-12-19:** Joe approved the design and the recommended option on all seven decisions. The approval covers M0, M1 and M2 (Decision 5); M3 and M4 return as addenda with their own gate.
+
+**Corrections after the gate (2026-12-19, CRUCIBLE review).** None of these changes what Decisions 1 to 7 say. Each one either fills a gap in the specification or makes a test measurable.
+
+- **Halt latch.** DISTRIBUTE skips latched agents, as the legacy path does. The approved fixed-point rule is stated for them, and a test is added (§6.1, §6.4(d), §8.2.12).
+- **Trail.** A content-addressed blob store keeps the text of every observed opinion, so "never loses an opinion" holds for text and not only for digests. Content loss is defined as `content_losses()`. `rebuild()` restores heads only (§4.1, §5.4).
+- **What views see.** `changed_tick` and `changed_since` follow the winning digest, so a shadowed peer write never moves another agent's view or state digest. The full stack still drives the sheaf check (§5.4, §5.6).
+- **Memo digest.** It is now canonical: items, levels and text digests in path-id order, plus the status block. A frustrated agent whose world did not change is held at its first wake, as Decision 1(c) intends (§5.6, §6.4(c)).
+- **Placeholder.** It decides from content, using the view's empty targets, and keeps no state. The walkthrough still ends at `tick_count = 2` after 9 calls (§5.11, §6.4).
+- **Status block.** It lives only in `build_request`, so the exact-cost test compares `stable` plus `volatile` (§5.6, §8.4).
+- **Sheaf coverage.** Agent notes and resolvin names are observed at MEASURE and ADVANCE in named digest groups (§6.1, §6.2).
+- **Planner.** The planner is written as normative pseudocode. Repeated targets are rejected, and DUPLICATE references only items that show text (§5.5, §6.3).
+- **Start-up check.** The per-commit invariant is module-set equality. Timing moves to the benchmark, with a 1,000 ms ceiling, and `src/__init__.py` is frozen (§4.1, §8.1, §8.8).
+- **E0 plumbing.** One named legacy-arm callable sends the thinking field and records usage. E0 reproduces the live script's loop as it stands, and both arms use `OCTAVIUS_MODEL_OVERRIDE=haiku`. `wrap_legacy_callable` is dropped (§5.3, §5.12, §8.7).
+- **Smaller items.** A type check stops a legacy callable from reaching the memory path. Unknown layers are specified. The timeout is injectable. E1a and E1b must each meet the ratio targets. The M3 history tool no longer names the authoring rule. The build commands run from the repository root (§5.4, §5.10, §6.5, §6.6, §8).
+
+**Open questions after the gate.** The document keeps the approved behaviour until Joe answers.
+
+- **Q1. A halt-latched agent and completion (touches Decision 1(d)).**
+  *Recommended:* stop counting a latched agent as live. Completion then ignores it, and the receipt names it. *Turns on:* whether halting one agent should hold the whole formation open until `run_formation`'s 50-tick limit, which is what the approved rule and the legacy path do today. *Other paths:* keep the approved rule; or concresce a latched agent with a new reason `halt`, which writes a fossil and cannot be undone by clearing the latch. Needed before M1.
+- **Q2. `read_scope` below `full_distance` (touches amendment A3, Decision 6).**
+  *Recommended:* cap FULL at `min(full_distance, read_scope)`, so `read_scope` stays the read radius ARCH §4.2 defines and A3's wording holds in this corner. *Turns on:* which setting wins when a rule's `read_scope` is 0. No V1 rule has that shape, so nothing changes at V1. *Other path:* keep FULL-first, as specified now. Needed before M1, because the planner and its Rust copy follow it.
+- **Q3. Model variables (touches Decision 4).**
+  *Recommended:* keep Decision 4 as approved, with the three `OCTAVIUS_MODEL_*` variables beside the existing `OCTAVIUS_MODEL_OVERRIDE`. Each points one tier at any model id without a code change, which keeps the execution model swappable. *Turns on:* three extra environment variables against one. CRUCIBLE proposed dropping them and using only the override. *Other path:* that, which leaves E0 and E1 unchanged. M0 builds the approved version unless Joe picks the other path.
 
 1. **Cadence rulings (§6.4: gain this tick, `nothing_to_add`, memo hold inside refractory, fixed point with lifetime cap, refractory countdown).**
    *Recommended:* approve all five. *Turns on:* whether v means "new structure this tick", as ARCH §3.3's text says, or "standing ownership", as the current code computes. Without (a), no formation can reach a fixed point.
@@ -1147,7 +1278,7 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
 2. **Tool JSON uses output tokens inside the CFL cap.** Several small calls bound the loss from truncation to the last call. If more than 10% of calls in E1 are truncated, that goes to Joe; the cap is physics and is not changed quietly.
 3. **Thinking on current-tier models.** It counts inside `max_tokens` (Appendix C), which shrinks visible output. Decision 4 avoids it for E0 and E1.
 4. **Building the wheel on Windows.** It needs MSVC and maturin. The wheel is optional and the oracle always works.
-5. **List-op composition of relationships.** If pxr merges appended targets differently than expected, `link_sections` changes shape. The first M1 test settles it (§8.5).
+5. **List-op composition of relationships.** Settled: under pxr 26.03, appended targets from two layers compose to both (CRUCIBLE, `listop_check.py`). The first M1 test (§8.5) stays as a guard.
 6. **Artifact quality.** New prompts can change what the models write. The E0 and E1 side-by-side read at the M1 gate is the check.
 7. **Scope creep.** M3 and M4 have their own gates.
 
@@ -1200,6 +1331,8 @@ Over 25 ticks: `emit_resolvin`, `record_write`, `find_stale_resolvins`, `archive
 
 `python -c "pass"` 33.3 ms. Plus `from pxr import Usd, Sdf`: 187.3 ms. Plus `import src.stage` topology and composer and `create_stage()`: 192.6 ms. `import src.tick.orchestrator`, which pulls pydantic: 985.6 ms.
 
+CRUCIBLE repeated the §8.1 envelope command (`python -I -B`, `import src.stage`) in 4 batches of 5 runs. The batch medians were 361, 359, 172 and 169 ms. The envelope holds 114 modules, and pydantic is not among them.
+
 ### A.9 Refractory on the legacy path (patent formation, placeholder model, 8 ticks)
 
 `claims_drafter_0`'s call fails on tick 0, once by raising and once by exceeding a timeout lowered to 0.05 s in memory. Both runs give the same trace: the agent is REFRACTORY with counter 1 on every tick from 0 to 7, is never invoked again, and its `tick_count` stays 0. `claims_drafter_1` takes its sections and stays ACTIVE. `enter_refractory` is called once, on tick 0. The formation does not complete. Calls per tick: 6, then 3.
@@ -1249,3 +1382,5 @@ Pure-Rust USD readers exist, and two pure-Rust composition engines describe LIVR
 - **FORGE-scout (measurement only).** Ran the placeholder formation, behaviour checks, the scale sweep, the start-up timings and the std-only Rust spike, writing only to a scratch directory. It confirmed the Octavius working tree unchanged before and after. Findings in Appendix A.
 - **EXPERT (read-only).** Collected the Claude API facts in Appendix C from the official documentation.
 - **ARCHITECT.** Wrote this document from the code at `2f75e8e`, the findings above and ARCHITECTURE.md.
+- **MACROPHAGE (read-only audit).** Checked the protocol's required contents, naming against ruff, undefined names, numbers and cross-references, dependencies, markers and settings. It reported 17 findings, and ARCHITECT fixed all of them before the gate commit.
+- **CRUCIBLE (adversarial review).** Re-ran the walkthrough, the refractory countdown, file-backed composition, list-op composition and the envelope timing under pxr 26.03, using scratch scripts only. It reported 1 blocker, 11 important and 4 minor findings against the pre-MACROPHAGE text. Findings 2 and 7 were already closed by the MACROPHAGE fixes, and findings 1, 8 and 15 partly. The rest are fixed in the post-gate corrections (§10). Three choices that would change approved text are open questions Q1 to Q3, from findings 1, 8 and 12.

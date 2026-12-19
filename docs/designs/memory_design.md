@@ -1119,6 +1119,13 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 - **Spec validation.** A repeated or unsorted target raises ValueError, in both planners.
 - **Links.** A `depends_on` link brings a distant section to distance 1, so it renders FULL. Its own siblings keep their tree distance.
 - **Empty and container paths.** Their HEADLINE forms render as specified.
+- **Oracle properties (M1).** The oracle planner runs on at least 2,000 seeded random cases from one generator, which §8.6 reuses in M2. The cases cover tree shapes, links, text sizes, duplicate digests, budgets from 0 to `2**64 - 1`, and read scopes both below and above `full_distance`. Every plan must satisfy four properties, checked from the plan and its inputs alone:
+  1. **Targets are never cut.** The plan opens with the spec's targets in ascending path id, each once, at distance 0, at FULL or DUPLICATE, whatever the budget. No target appears later in the plan.
+  2. **`used_bytes` stays within the budget unless `over_budget` is set.** `used_bytes` equals the saturating sum of the items' `cost_bytes`. When `over_budget` is false, `used_bytes <= budget_bytes`. When it is true, the plan holds only the targets, and their cost alone exceeds the budget.
+  3. **FULL appears only within `min(full_distance, read_scope)`.** Every FULL item has `distance <= min(full_distance, read_scope)`.
+  4. **DUPLICATE points only at FULL or EXCERPT.** Every DUPLICATE item's `duplicate_of` names an earlier item in the same plan. That item's level is FULL or EXCERPT, and its digest id equals the DUPLICATE item's, which is never -1. Every other item has `duplicate_of = -1`.
+
+  The Budget, Duplicates and Read scope bullets above test these rules on fixtures; this bullet tests them on random inputs. M2 conformance checks that the native planner equals the oracle. These properties check that the oracle obeys §6.3, which conformance cannot do. A failing case goes to FORGE with its seed. The property is not weakened to pass (C7).
 
 ### 8.5 Tool Tests
 
@@ -1131,7 +1138,7 @@ Relationships do not count as populated content: `_is_populated` reads attribute
 
 ### 8.6 Native Tests (M2)
 
-- **Conformance.** At least 2,000 seeded random cases (tree shapes, links, sizes, budgets, read scopes, duplicate digests). The full plan tuples from native and oracle are compared with `==`.
+- **Conformance.** At least 2,000 seeded random cases from the §8.4 oracle-properties generator (tree shapes, links, sizes, budgets, read scopes, duplicate digests). The full plan tuples from native and oracle are compared with `==`.
 - **Edges.** A single node; a chain 10,000 deep; a star of 10,000 leaves; duplicate links; self-links (both reject); zero targets (both reject); budget 1; budget near `u64::MAX`.
 - **Loader matrix.** `OCTAVIUS_NATIVE` set to `1`, `require` and `0`, plus an absent, a broken and an incompatible wheel (fakes). REQUIRE without a wheel makes pytest exit with a usage error.
 - **Qualification.** A real formation under AUTO with the wheel installed makes native calls greater than zero and no unexpected fallback.
@@ -1224,6 +1231,8 @@ Each decision has a recommended option. A recommendation is not a choice; nothin
   *Recommended:* cap FULL at `min(full_distance, read_scope)`, so `read_scope` stays the read radius ARCH §4.2 defines and A3's wording holds in this corner. *Turns on:* which setting wins when a rule's `read_scope` is 0. No V1 rule has that shape, so nothing changes at V1. *Other path:* keep FULL-first. **Answer:** recommended, applied in §5.2, §6.3 (prose and pseudocode), §7 (34) and §8.4.
 - **Q3. Model variables (touches Decision 4).**
   *Recommended:* keep Decision 4 as approved, with the three `OCTAVIUS_MODEL_*` variables beside the existing `OCTAVIUS_MODEL_OVERRIDE`. Each points one tier at any model id without a code change, which keeps the execution model swappable. *Turns on:* three extra environment variables against one. CRUCIBLE proposed dropping them and using only the override. *Other path:* that, which leaves E0 and E1 unchanged. **Answer:** recommended; Decision 4 stands as approved, and M0 builds it.
+
+**Added after the gate, 2026-12-19, at Joe's request.** §8.4 gains the oracle property checks for the planner, and §8.6 draws its conformance cases from the same generator. This adds tests only, and Decisions 1 to 7 are unchanged. A scratch transcription of the §6.3 pseudocode satisfied all four properties on 5,000 seeded cases. The checks caught four deliberately broken planners: FULL-first without the Q2 cap, HEADLINE registering a digest, a skipped budget check, and a target dropped for budget.
 
 1. **Cadence rulings (§6.4: gain this tick, `nothing_to_add`, memo hold inside refractory, fixed point with lifetime cap, refractory countdown).**
    *Recommended:* approve all five. *Turns on:* whether v means "new structure this tick", as ARCH §3.3's text says, or "standing ownership", as the current code computes. Without (a), no formation can reach a fixed point.

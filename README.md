@@ -5,9 +5,12 @@
 A choreographic agent substrate where autonomous agents coordinate through compositional awareness on a shared USD stage. Agents don't message each other --- they read and write to a shared environment. Coordination emerges from the physics of the substrate, not from orchestration logic.
 
 ```
+v0.9.1 --- Specification release. No code changed.
+           ARCHITECTURE.md amendments A1-A4 applied. Memory substrate design approved.
 v0.9.0 --- First live formation. Real LLM agents. Intrinsic concrescence.
-6 agents spawn, 3 shadowed by LIVRPS, 8 artifact sections authored.
-138 tests passing. Physics verified with real Anthropic API calls.
+           6 agents spawn, 3 shadowed by LIVRPS, 8 artifact sections authored.
+           Physics verified with real Anthropic API calls.
+138 tests passing.
 ```
 
 ---
@@ -15,6 +18,22 @@ v0.9.0 --- First live formation. Real LLM agents. Intrinsic concrescence.
 SYNAPSE v5.67.2 uses Octavius's private context composition in its optional
 memory LOOP. See the [integration record](docs/synapse-loop.md) for the exact
 qualified sources and scope; the SYNAPSE path does not run agent formation.
+
+---
+
+## How to Read This Page
+
+This page has four main parts, and you can read them in any order.
+
+**The idea** explains what Octavius is and why it coordinates agents the way it does. It is short, and it is the best place to start if the project is new to you.
+
+**The diagrams** show the moving parts. Each one carries a label. *As built* means the diagram matches the code in this release. *As specified* means it follows [ARCHITECTURE.md](ARCHITECTURE.md), and the code does not do all of it yet.
+
+**Getting started** takes you from a fresh clone to a running formation in five steps. If you only want to run it, go straight to [Getting Started](#getting-started).
+
+**Status and roadmap** says what works today, what does not work yet, and what comes next.
+
+---
 
 ## What Makes This Different
 
@@ -26,7 +45,30 @@ Agents are **dissipative structures** --- they emerge to resolve an informationa
 
 ---
 
-## System Architecture
+## Core Concepts
+
+These are the terms the rest of the page uses. Each one is a single idea.
+
+| Concept | What It Means |
+|---|---|
+| Thermodynamic Chamber | The architect designs conditions, not agents |
+| Stigmergic Coordination | Agents coordinate through shared substrate, not messages |
+| Dissipative Agents | Agents exist to resolve gradients, perish when done |
+| Intrinsic Cadence | Completion is a structural property, not an external signal |
+| Compositional Sheaf | USD LIVRPS as algebraic topology --- math IS the implementation |
+| Choke Prims | Shared target paths where agents must compete |
+| Steric Hindrance | LIVRPS shadowing redundant contributions at shared paths |
+| Semantic Gain | Real work = new content authored this tick that wins composition (A1), not token count |
+| Resolvin Quorum | Exhaust tokens accumulate toward formation phase transitions |
+| Fixed Point | A tick with no calls, every live agent held and nothing new composed ends the formation (A2) |
+
+---
+
+## Architecture Diagrams
+
+### System Architecture (as specified)
+
+Every prim in this diagram exists on the stage today. The arrows are the flows the spec describes. Two of them, resolvin prims and the fossil record, are not written by today's tick loop yet (memory design, finding F7).
 
 ```mermaid
 graph TB
@@ -59,42 +101,62 @@ graph TB
 
 ---
 
-## Agent Lifecycle
+### Agent Lifecycle (as specified, amended in v0.9.1)
+
+An agent lives through a small set of states. This diagram follows ARCHITECTURE.md §3.3 to §3.6 and §4.2, including amendments A1 to A3.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Emergence: Grammar evaluates axiom
     Emergence --> Active: Agent spawned with sublayer
-    
-    Active --> Active: Semantic Gain > 0, Gradient > 0
-    Active --> Frustrated: Gain = 0, Gradient > 0 (shadowed by LIVRPS)
-    Active --> Satiated: Gain = 0, Gradient = 0 (territory complete)
-    
+
+    Active --> Active: Gain this tick > 0, Gradient > 0
+    Active --> Frustrated: Gain this tick = 0, Gradient > 0 (shadowed by LIVRPS)
+    Active --> Satiated: Gain this tick = 0, Gradient = 0 (territory complete)
+    Active --> Refractory: D3 --- call timed out or failed, 1 tick
+
     Frustrated --> Refractory: D4 --- sleep, don't migrate (V1)
-    Refractory --> Active: Wake after N ticks, fresh composed read
-    
+    Refractory --> Refractory: Count down once per tick not invoked
+    Refractory --> Active: Wake at zero, fresh composed read
+
     Satiated --> Concrescence: Terminal state authoring
     Concrescence --> [*]: Lignification (read-only USD state)
-    
-    note right of Frustrated
+
+    note left of Frustrated
         Steric Hindrance:
         LIVRPS rejected this
         agent's contribution.
         Task isn't done ---
         agent adapts.
     end note
-    
+
+    note right of Refractory
+        Memo hold (A2):
+        a waking agent whose
+        request is unchanged and
+        whose last call produced
+        no gain stays refractory
+        one more tick.
+    end note
+
     note right of Concrescence
         Objective Immortality:
         Agent's authored state
         persists as composed
         USD data forever.
+        Lifetime (A3): an agent
+        invoked max_ticks times
+        also concresces.
     end note
 ```
 
+Today's tick loop does not yet do three things shown here. It counts standing ownership as gain, so an agent that holds its sections stays active. It never counts refractory down, so a refractory agent does not wake and the memo hold never applies. It does not enforce `max_ticks` as a lifetime. [Known Gaps](#known-gaps) has the details.
+
 ---
 
-## Tick Cycle (Phase-Locked Heartbeat)
+### Tick Cycle (as specified, amended in v0.9.1)
+
+Every change to the stage happens inside this cycle. Calls to the model run in parallel, and every write to USD happens on one thread.
 
 ```mermaid
 flowchart LR
@@ -103,22 +165,28 @@ flowchart LR
     D --> I[4. INVOKE<br/>Parallel LLM Calls]
     I --> CO[5. COLLECT<br/>30s Hard Timeout]
     CO --> A[6. AUTHOR<br/>Single-Thread USD]
-    A --> E[7. EVALUATE<br/>Rulkov Map Cadence]
+    A --> E[7. EVALUATE<br/>Rulkov Map Cadence<br/>Refractory Countdown]
     E --> IM[8. IMMUNE<br/>Macrophage Sweep]
     IM --> Q[9. QUORUM<br/>Resolvin Check]
-    Q --> AD[10. ADVANCE<br/>Tick t+1]
+    Q --> AD[10. ADVANCE<br/>Tick t+1<br/>Fixed-Point Check]
     AD --> C
+    AD -->|"Fixed point"| Done(["Formation complete"])
     
     style C fill:#e3f2fd
     style I fill:#fff8e1
     style A fill:#fce4ec
     style IM fill:#e8f5e9
     style Q fill:#f3e5f5
+    style Done fill:#efebe9
 ```
+
+Steps 7 and 10 follow the amended spec. Today's tick loop does not count refractory down and has no fixed-point check, so a formation runs until its tick cap. The memory path adds both in milestone M1.
 
 ---
 
-## Grammar System (L-System Engine)
+### Grammar System (as built)
+
+The grammar decides which agents exist and what they compete for. It lives behind the Weismann Barrier, so no code path writes to it.
 
 ```mermaid
 graph TD
@@ -146,7 +214,9 @@ graph TD
 
 ---
 
-## Module Architecture
+### Module Map (as built)
+
+Each phase of the build is one package under `src/`. The arrows point from a package to the packages that use it.
 
 ```mermaid
 graph LR
@@ -200,9 +270,9 @@ graph LR
 
 ---
 
-## First Live Formation Results
+## First Live Formation Results (v0.9.0)
 
-The patent application grammar runs end-to-end with real Anthropic API calls (Claude Sonnet + Opus):
+The patent application grammar ran end-to-end with real Anthropic API calls (Claude Sonnet + Opus):
 
 ```
 6 agents spawn        2 researchers (Sonnet), 2 claims drafters (Opus), 2 spec writers (Sonnet)
@@ -218,27 +288,13 @@ Cost: ~222K input / ~66K output tokens (~$0.14 Haiku --- $1.66 Sonnet)
 
 The agents don't know about each other. They read the same stage. They write to shared paths. LIVRPS resolves who wins. The losers feel the substrate resist. That's the whole idea.
 
----
-
-## Core Concepts
-
-| Concept | What It Means |
-|---|---|
-| Thermodynamic Chamber | The architect designs conditions, not agents |
-| Stigmergic Coordination | Agents coordinate through shared substrate, not messages |
-| Dissipative Agents | Agents exist to resolve gradients, perish when done |
-| Intrinsic Cadence | Completion is a structural property, not an external signal |
-| Compositional Sheaf | USD LIVRPS as algebraic topology --- math IS the implementation |
-| Choke Prims | Shared target paths where agents must compete |
-| Steric Hindrance | LIVRPS shadowing redundant contributions at shared paths |
-| Semantic Gain | Real work = structural diff surviving composition, not token count |
-| Resolvin Quorum | Exhaust tokens accumulate toward formation phase transitions |
+These are the recorded results of that run. The Sonnet model it used has since been retired, so Step 5 below runs on Haiku instead. At Haiku 4.5's listed price, the same token counts would cost about $0.55.
 
 ---
 
 ## Getting Started
 
-**5 steps. ~5 minutes. You'll see agents running at the end.**
+This takes five steps and about five minutes. At the end, you will see agents running.
 
 ---
 
@@ -343,7 +399,7 @@ ALL CHECKS PASSED
 
 ### Step 5 of 5 --- Run your first formation
 
-Two options: **placeholder** (no API key needed) or **live** (real LLM agents).
+You have two options. The **placeholder** run needs no API key. The **live** run uses real LLM agents.
 
 **Option A --- Placeholder (no API key, instant):**
 ```bash
@@ -352,20 +408,42 @@ python scripts/first_formation.py
 Uses placeholder responses. You'll see the full physics --- steric hindrance, quorum sensing, phase transitions --- but the artifact content won't be meaningful.
 
 **Option B --- Live with real LLM agents:**
+
+Read this first. Two of the grammar's three rules use `sonnet`, which maps to `claude-sonnet-4-20250514`. Anthropic retired that model on 2026-06-15, so those calls fail. A failed call leaves its agent refractory for the rest of the run.
+
+Until milestone M0 updates the model map, run every agent on Haiku. The `haiku` setting maps to `claude-haiku-4-5-20251001`, which Anthropic listed as active on 2026-12-19.
+
+**Mac / Linux:**
 ```bash
-export ANTHROPIC_API_KEY="your-key-here"   # Mac/Linux
-set ANTHROPIC_API_KEY=your-key-here        # Windows CMD
+export ANTHROPIC_API_KEY="your-key-here"
+export OCTAVIUS_MODEL_OVERRIDE=haiku
+python scripts/first_formation_live.py
+```
+
+**Windows PowerShell:**
+```powershell
+$env:ANTHROPIC_API_KEY="your-key-here"
+$env:OCTAVIUS_MODEL_OVERRIDE="haiku"
+python scripts/first_formation_live.py
+```
+
+**Windows CMD:**
+```bat
+set ANTHROPIC_API_KEY=your-key-here
+set OCTAVIUS_MODEL_OVERRIDE=haiku
 python scripts/first_formation_live.py
 ```
 
 **What you'll see (live):**
 
-1. A patent application grammar loads (3 rules, 12 choke prims)
-2. 6 agents spawn --- 2 researchers (Sonnet), 2 claims drafters (Opus), 2 spec writers (Sonnet)
-3. On tick 0, **steric hindrance fires** --- 3 agents get shadowed by LIVRPS composition
-4. The 3 winners keep authoring across 25 ticks. Resolvins accumulate. Phases advance.
-5. Real structured content appears in prior art, claims, and specification sections
-6. Cost: roughly $0.14 (Haiku) to $1.66 (Sonnet) depending on model mix
+1. The patent application grammar loads, with 3 rules and 12 choke prims.
+2. Six agents spawn: two prior-art researchers, two claims drafters and two spec writers.
+3. On tick 0, **steric hindrance fires**, and LIVRPS composition shadows three of the agents.
+4. The three winners keep authoring for up to 25 ticks. Resolvins accumulate, and the formation moves through its phases.
+5. Structured content appears in the prior art, claims and specification sections.
+6. The v0.9.0 run used about 222,000 input and 66,000 output tokens. At Haiku 4.5's listed price of $1 per million input tokens and $5 per million output tokens, that is about $0.55.
+
+The live route was last run in full at v0.9.0, with the Sonnet and Opus mix shown above.
 
 ---
 
@@ -379,12 +457,12 @@ pytest tests/ -v
 
 ---
 
-### What's next?
+### Where to Go Next
 
-- **Read [ARCHITECTURE.md](ARCHITECTURE.md)** to understand the physics
-- **Write your own grammar** --- create a `.usda` file under `grammars/` following the patent application example
-- **Tune the prompt builder** --- `src/llm/prompt_builder.py` controls gradient-aware urgency and agent instructions
-- **Adjust tick parameters** --- timeout, max ticks, and refractory periods are all configurable per grammar
+- **Read [ARCHITECTURE.md](ARCHITECTURE.md)** to understand the physics.
+- **Write your own grammar.** Create a `.usda` file under `grammars/`, following the patent application example.
+- **Tune the prompt builder.** `src/llm/prompt_builder.py` controls gradient-aware urgency and the agent instructions.
+- **Adjust the rest period.** Each grammar rule sets `refractory_ticks`. The 30-second call timeout is a constant in `src/tick/invoker.py`. A rule's `max_ticks` is parsed but not enforced yet, and each script sets its own tick cap: 10 for the placeholder run and 25 for the live run.
 
 ---
 
@@ -400,6 +478,84 @@ pytest tests/ -v
 | Semantic LOD | Context window protection | 3 tiers (Full/Schema/Summary) |
 | Phase Lock | Sheaf integrity | No state changes outside tick cycle |
 | USD Authoring | Segfault prevention | Single-threaded (D1) |
+
+---
+
+## Status and Roadmap
+
+### What Works Today
+
+The legacy tick loop runs a whole formation, with placeholder or live agents. Agents spawn from the grammar, LIVRPS composition decides every winner, steric hindrance fires at the choke prims, and resolvin quorum moves the formation through its phases. All 138 tests pass.
+
+Release v0.9.1 changes no code. It applies amendments A1 to A4 to ARCHITECTURE.md and publishes the approved [memory substrate design](docs/designs/memory_design.md).
+
+---
+
+### Known Gaps
+
+The memory design measured the current code before it proposed any change. These are the gaps that matter most when you run Octavius today.
+
+1. **Winners do not finish on their own.** Gain counts standing ownership, so an agent that holds its sections stays active, and the formation runs to its tick cap (finding F1). The amended spec counts gain this tick (A1) and completes at a fixed point (A2).
+2. **Refractory agents never wake.** An agent that times out, fails or is frustrated stays refractory for the rest of the run, so D4's retry never happens (finding F14). The amended spec counts refractory down (A2).
+3. **`[SECTION COMPLETE]` overwrites content.** A reply that holds only the sentinel replaces the agent's earlier text (finding F3).
+4. **The `sonnet` model id is retired.** Calls to it fail (finding F13). Step 5 shows how to run on Haiku for now.
+5. **Cost grows with the stage, not the team.** At 200 agents and 2,000 prims, the substrate's own work takes about 8.4 seconds per tick, and each prompt holds about 213,000 characters (findings F9 and F10).
+
+The memory path in milestone M1 addresses gaps 1, 2, 3 and 5. Milestone M0 updates the model map. Fixes for the legacy path itself, starting with the refractory countdown and the sentinel, follow the M1 gate.
+
+The design lists [every finding with its evidence](docs/designs/memory_design.md#2-findings-that-drive-the-design), along with the [adjacent findings](docs/designs/memory_design.md#12-adjacent-findings-other-modules-this-design-changes-none-of-them) in other modules.
+
+---
+
+### Roadmap: the Memory Substrate
+
+Octavius already treats each agent's USD sublayer as its memory. The [memory design](docs/designs/memory_design.md) adds an opt-in memory path around it. USD stays canonical, and it still decides every winner.
+
+The memory path adds four things:
+
+- **A provenance trail.** It is content-addressed and append-only, so no opinion authored through the tick cycle is ever lost.
+- **Budgeted views.** A section graph gives each agent a distance-ordered slice of the composed artifact that fits its budget.
+- **Write-intent tools.** Agents answer with tool calls instead of free text, including an explicit `nothing_to_add`.
+- **A fixed point.** Cadence rulings let a formation stop when a tick changes nothing that survives composition.
+
+The path is opt-in. With `FormationState(memory=None)`, which stays the default, every existing code path runs exactly as it does today.
+
+Milestone M0 has not started, so nothing in the two diagrams below exists in `src/` yet.
+
+**The milestones (planned):**
+
+```mermaid
+flowchart LR
+    M0["M0 Instrument<br/>receipts, benchmark,<br/>baseline evaluation"] --> M1["M1 Memory path<br/>Python, opt-in<br/>tag v0.10.0"]
+    M1 --> M2["M2 Native planner<br/>Rust, optional<br/>merges only if it clears the gate"]
+    M1 -.->|"addendum gate first"| M3["M3 Caching and<br/>read round"]
+    M1 -.->|"addendum gate first"| M4["M4 Durability"]
+    
+    style M0 fill:#e3f2fd
+    style M1 fill:#fff8e1
+    style M2 fill:#fce4ec
+```
+
+**One tick on the memory path (planned):**
+
+```mermaid
+flowchart TD
+    Stage["Composed USD stage<br/>canonical, decides every winner"] -->|"one read pass per tick"| Snap["Snapshot"]
+    Snap --> Trail["Provenance trail<br/>content-addressed, append-only"]
+    Snap --> Plan["View planner<br/>budgeted, distance-ordered"]
+    Plan --> Req["One request per agent"]
+    Req -->|"parallel calls, no USD access"| Tools["Write-intent tools<br/>write_section, link_sections,<br/>note_to_self, nothing_to_add"]
+    Tools -->|"single-thread Sdf writes"| Stage
+    Trail --> Seal["Heads digest<br/>sealed at ADVANCE"]
+    Seal -->|"digest unchanged and every live agent held"| FP(["Fixed point:<br/>formation complete"])
+    
+    style Stage fill:#fff3e0
+    style Trail fill:#e8f5e9
+    style Plan fill:#e3f2fd
+    style FP fill:#efebe9
+```
+
+Rust enters only in M2, as an exact copy of the Python view planner. It merges only if its plans are identical to Python's, it runs at least ten times faster, and it saves at least 100 ms per tick at 200 agents and 2,000 prims. No Rust code reads or writes USD.
 
 ---
 

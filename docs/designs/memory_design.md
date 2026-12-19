@@ -524,9 +524,11 @@ class AgentRequest:
 
 def build_request(agent: AgentState, runtime: MemoryRuntime, view: RenderedView,
                   local_gradient_ppm: int, global_gradient_ppm: int) -> AgentRequest:
-    """Appends the status block (the agent's status, local and global gradient in parts
-    per million; no tick counter) after the volatile items. The rendered view never
-    contains it, so the planner's byte count stays exact."""
+    """Appends the status block after the volatile items: the agent's status, local and
+    global gradient in parts per million, and the agent's own composed octavius:note, if
+    any; never a tick counter. The note is therefore part of state_digest, so an agent
+    that left itself a note is invoked, not held. The rendered view never contains the
+    status block, so the planner's byte count stays exact."""
 ```
 
 ### 5.7 `src/memory/intents.py`
@@ -914,7 +916,7 @@ DUPLICATE  [{display path}] identical to [{earlier display path}]\n
 4. For each candidate: if its `digest_id` is not -1 and matches an earlier item in the plan that shows its text (FULL or EXCERPT), try DUPLICATE of the first such item, then HEADLINE. Otherwise the desired level is FULL at `distance <= full_distance`, else EXCERPT at `distance <= read_scope`, else HEADLINE. FULL is tested first, so when `read_scope` is below `full_distance`, a prim at distance `full_distance` still renders FULL. The planner tries the desired level, then each lower level down to HEADLINE. The first level whose cost fits the remaining budget is taken. If none fits, the candidate counts in `omitted`.
 5. Return the items in plan order with `used_bytes`.
 
-The pseudocode below is normative. Where it and the prose differ, the pseudocode wins, and the Rust copy follows it line for line.
+The pseudocode below is normative. Where it and the prose differ, the pseudocode wins, and the Rust copy follows it line for line. `sat_add` saturates at `2**64 - 1`, so the Python oracle and the `u64` Rust copy agree on budgets near the maximum.
 
 ```
 plan(spec, graph, inputs):
@@ -928,7 +930,7 @@ plan(spec, graph, inputs):
         else:
             c = cost[t][FULL]; items.append(ViewItem(t, FULL, 0, c, -1))
             if d >= 0: shown[d] = t
-        used = used + c                               # targets are never cut
+        used = sat_add(used, c)                       # targets are never cut; saturates at u64 max
     over_budget = used > spec.budget_bytes
     omitted = 0
     for p in sorted(non-target ids, key=(dist[p], p)):
@@ -951,6 +953,8 @@ plan(spec, graph, inputs):
     return ViewPlan(spec.agent_id, items, spec.budget_bytes, used, omitted, over_budget)
 ```
 
+A scratch transcription of this pseudocode, run on the patent skeleton with 3,500-byte sections, gives 14,009 bytes for the prior-art view with nothing omitted (§5.2). It also gives DUPLICATE for the second of two equal targets, no DUPLICATE among empty paths at tick 0, FULL at distance 1 with `read_scope = 0`, only the targets under a 1-byte budget, and FULL at distance 1 for a linked section whose sibling stays at distance 2.
+
 **Costs.** `cost[p]` holds the exact rendered bytes of FULL, EXCERPT and HEADLINE for path `p`. A DUPLICATE of `q` costs `dup_fixed + path_bytes[p] + path_bytes[q]`, where `dup_fixed` is the byte length of the fixed text `[] identical to []\n`. All arithmetic is on unsigned 64-bit integers, and "fits" means `used + cost <= budget`.
 
 **Rendering order.** The renderer groups items into stable (winning digest unchanged since the agent's last invocation) and volatile (changed), then sorts each group by path id. Reordering does not change the byte total. Stable-first order is what makes the prefix cacheable in M3.
@@ -963,7 +967,7 @@ plan(spec, graph, inputs):
 
 **(b) An explicit way to say "done".** The `nothing_to_add` tool replaces the `[SECTION COMPLETE]` sentinel. In the memory path the sentinel, sent as the whole content of a write, is treated as `nothing_to_add` and never authored (F3).
 
-**(c) Memo hold, inside refractory.** D4 retries a frustrated agent because, in its own words, "on wake, mean field will have changed". When an agent wakes, its last completed invocation produced no gain, and its new request digest equals that invocation's, the mean field did not change and the call would repeat itself. The agent is held instead: it makes no call, is REFRACTORY for this tick with counter `MEMO_HOLD_TICKS` (1), and is checked again at the next DISTRIBUTE. No status is added. The digest compared is `AgentRequest.state_digest`, which covers what the agent would see (each item's level and text digest, in path-id order) and its status block, but not how the items split into stable and volatile. So a wake after a call that itself saw changed items is held when nothing has changed since that call. A timeout or an error never leads to a hold, so transient failures are always retried.
+**(c) Memo hold, inside refractory.** D4 retries a frustrated agent because, in its own words, "on wake, mean field will have changed". When an agent wakes, its last completed invocation produced no gain, and its new request digest equals that invocation's, the mean field did not change and the call would repeat itself. The agent is held instead: it makes no call, is REFRACTORY for this tick with counter `MEMO_HOLD_TICKS` (1), and is checked again at the next DISTRIBUTE. No status is added. The digest compared is `AgentRequest.state_digest`, which covers what the agent would see (each item's level and text digest, in path-id order) and its status block, but not how the items split into stable and volatile. The status block carries the agent's own note, so a new note means a call, not a hold. A wake after a call that itself saw changed items is held when nothing has changed since that call. A timeout or an error never leads to a hold, so transient failures are always retried.
 
 **(d) Fixed point and lifetime.** A tick in which no agent is invoked, every agent that is not concrescent is held, and the heads digest is unchanged completes the formation with `completion = "fixed_point"`, and the residual gradient is reported. An agent still counting down blocks the fixed point until it wakes and is either held or invoked. With `config.enforce_max_ticks` (the default), `rule.max_ticks` becomes each agent's lifetime cap: an agent invoked `max_ticks` times concresces with reason `lifetime`. A halt-latched agent is live and is never invoked or held, so, as approved, it blocks the fixed point and `all_concrescent`, just as it blocks the absorbing state on the legacy path. Whether a latched agent should stop counting as live is open question Q1 (§10).
 

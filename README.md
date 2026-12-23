@@ -13,7 +13,7 @@ Octavius gives every agent the same shared page. They read it, write to it, and 
 
 <a href="#01-try-it"><img src="assets/readme/run-a-formation.svg" alt="Run a formation" height="64"></a>
 
-<sub>v0.9.1 · Needs Python 3.12. The first run is free and needs no API key.</sub>
+<sub>v0.9.1 · Needs Python 3.12 or newer. The first run is free and needs no API key.</sub>
 
 <br>
 

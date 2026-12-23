@@ -467,7 +467,7 @@ The live route was last run in full at v0.9.0, with the Sonnet and Opus mix show
 ### Running the tests
 
 ```bash
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 138 tests. Should all pass. Takes about 60 seconds (two tests intentionally wait out the 30s timeout to verify the timeout mechanism works).

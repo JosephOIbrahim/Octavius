@@ -599,9 +599,7 @@ Both built on USD composition. Shared substrate layer extracted later when both 
 
 ## License
 
-Apache License 2.0. Patent Pending.
-
-Aspects of this architecture are the subject of pending US patent applications. The Apache 2.0 license includes a patent grant for users of this software.
+[Apache 2.0](../LICENSE). Patent applications are pending on parts of this work. Section 3 of the license is the patent license you get with this code, on the terms written there.
 
 ---
 

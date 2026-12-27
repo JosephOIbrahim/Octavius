@@ -150,4 +150,4 @@ Fixes are planned in the **[memory design](docs/designs/memory_design.md)**.
 
 ### License
 
-**Apache 2.0. Patent pending.** The license file isn't in the repo yet.
+**[Apache 2.0](LICENSE).** Patent applications are pending on parts of this work. Section 3 of the license is the patent license you get with this code, on the terms written there. See also the [notice](NOTICE).
